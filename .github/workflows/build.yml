@@ -7,8 +7,40 @@ name: build
 on: [pull_request, push]
 
 jobs:
-  build:
+  prepare:
     runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.versions.outputs.matrix }}
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v6
+      - name: read versions from settings.gradle
+        id: versions
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import re
+
+          text = pathlib.Path("settings.gradle").read_text(encoding="utf-8")
+          match = re.search(r"^\s*versions\s+(.+)$", text, re.MULTILINE)
+          if not match:
+              raise SystemExit("No versions declaration found in settings.gradle")
+          versions = re.findall(r"'([^']+)'", match.group(1))
+          if not versions:
+              raise SystemExit("No versions parsed from settings.gradle")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"matrix={json.dumps(versions)}\n")
+          PY
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
       - name: checkout repository
         uses: actions/checkout@v6
@@ -21,10 +53,10 @@ jobs:
           distribution: 'microsoft'
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
-      - name: build
-        run: ./gradlew build
+      - name: build ${{ matrix.version }}
+        run: ./gradlew :${{ matrix.version }}:build
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: Artifacts
-          path: versions/*/build/libs/
+          name: Artifacts-${{ matrix.version }}
+          path: versions/${{ matrix.version }}/build/libs/

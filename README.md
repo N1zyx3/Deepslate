@@ -1,31 +1,44 @@
 # Deepslate
 
-Fabric mod for **Minecraft 26.1.2, 26.2 and 26.3**, built as a multi-version project with [Stonecutter](https://stonecutter.kikugie.dev/).
+A lightweight multi-version Fabric mod for **Minecraft 26.1.2, 26.2 and 26.3**, built with [Stonecutter](https://stonecutter.kikugie.dev/) from a single shared source tree.
 
-## Setup
+## Requirements
 
-For setup instructions, please see the [Fabric Documentation page](https://docs.fabricmc.net/develop/getting-started/creating-a-project#setting-up) related to the IDE that you are using.
+- Fabric Loader 0.20.1+
+- Java 25
+- [Fabric API](https://modrinth.com/mod/fabric-api) (required)
+- [Yet Another Config Lib](https://modrinth.com/mod/yacl) (required)
+- [Mod Menu](https://modrinth.com/mod/modmenu) (optional — adds the config button)
+
+## Configuration
+
+Deepslate stores its config in `config/deepslate.json5`. Open it in-game from the Mod Menu config button.
 
 ## Versions
 
-| Minecraft | Fabric API       |
-|-----------|------------------|
-| 26.1.2    | 0.155.3+26.1.2   |
-| 26.2      | 0.161.0+26.2     |
-| 26.3      | 0.166.2+26.3     |
+| Minecraft | Fabric API     |
+|-----------|----------------|
+| 26.1.2    | 0.155.3+26.1.2 |
+| 26.2      | 0.161.0+26.2   |
+| 26.3      | 0.166.2+26.3   |
 
-Per-version dependencies live in `versions/<version>/gradle.properties`.
+All build metadata and dependency versions live in the root `gradle.properties`.
+Per-version dependencies use the `deps.<name>.<minecraft_version>` keys.
 
 ## Build
 
 ```bash
-./gradlew build                  # builds every registered version
-./gradlew :26.3:runClient        # run a specific version
+./gradlew build                    # validate properties and build every registered version
+./gradlew :26.3:build              # build a single version
+./gradlew :26.3:runClient          # run a specific version
+./gradlew validateProperties       # check that all per-node keys exist for every version
 ./gradlew stonecutterSwitchTo26.2  # switch the shared src/ to 26.2
 ```
 
 Jars are written to `versions/<version>/build/libs/`.
 
+CI builds every version declared in `settings.gradle` in a separate matrix job.
+
 ## License
 
-This template is available under the CC0 license. Feel free to learn from it and incorporate it in your own projects.
+Deepslate is licensed under the MIT License. See [LICENSE](LICENSE).

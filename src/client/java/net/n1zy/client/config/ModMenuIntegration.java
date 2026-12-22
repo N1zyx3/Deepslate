@@ -6,7 +6,7 @@ import com.terraformersmc.modmenu.api.ModMenuApi;
 /**
  * Mod Menu integration that opens the YACL screen from the mod's config button.
  *
- * <p>Mod Menu is a required dependency, so this entrypoint is always present on the client.
+ * <p>Mod Menu is an optional dependency; the entrypoint is only used when Mod Menu is installed.
  */
 public final class ModMenuIntegration implements ModMenuApi {
 	@Override

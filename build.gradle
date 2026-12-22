@@ -70,8 +70,9 @@ dependencies {
 	// YACL is a hard dependency: it stores the mod config and renders the config screen.
 	implementation "dev.isxander:yet-another-config-lib:${nodeProp('deps.yacl')}"
 
-	// Mod Menu is a hard dependency: it provides the config button that opens the YACL screen.
-	implementation "com.terraformersmc:modmenu:${nodeProp('deps.modmenu')}"
+	// Mod Menu is optional: compile against its API, but keep it out of required runtime deps.
+	compileOnly "com.terraformersmc:modmenu:${nodeProp('deps.modmenu')}"
+	localRuntime "com.terraformersmc:modmenu:${nodeProp('deps.modmenu')}"
 }
 
 processResources {
@@ -96,6 +97,57 @@ processResources {
 	filesMatching("fabric.mod.json") {
 		expand expandProperties
 	}
+}
+
+def settingsFile = rootProject.file('settings.gradle')
+def rootPropertiesFile = rootProject.file('gradle.properties')
+
+tasks.register('validateProperties') {
+	group = 'verification'
+	description = 'Checks that every per-node key in gradle.properties exists for every version in settings.gradle.'
+	doLast {
+		def settingsText = settingsFile.getText('UTF-8')
+		def versionsMatch = settingsText =~ /(?m)^\s*versions\s+(.+)$/
+		if (!versionsMatch.find()) {
+			throw new GradleException('No versions declaration found in settings.gradle')
+		}
+		def versions = (versionsMatch.group(1) =~ /'([^']+)'/).collect { it[1] }
+		if (versions.isEmpty()) {
+			throw new GradleException('No versions parsed from settings.gradle')
+		}
+
+		def props = new Properties()
+		rootPropertiesFile.withInputStream { props.load(it) }
+
+		def baseKeys = props.stringPropertyNames().findAll { key ->
+			versions.any { version -> key.endsWith(".${version}") }
+		}.collect { key ->
+			def version = versions.find { v -> key.endsWith(".${v}") }
+			key.substring(0, key.length() - version.length() - 1)
+		}.unique().sort()
+
+		if (baseKeys.isEmpty()) {
+			throw new GradleException('No per-node keys found in gradle.properties')
+		}
+
+		def missing = []
+		versions.each { version ->
+			baseKeys.each { base ->
+				def key = "${base}.${version}".toString()
+				if (!props.containsKey(key)) {
+					missing << key
+				}
+			}
+		}
+		if (!missing.isEmpty()) {
+			throw new GradleException("Missing per-node properties in gradle.properties: ${missing.join(', ')}")
+		}
+		logger.lifecycle("Validated {} per-node keys for versions: {}", baseKeys.size(), versions.join(', '))
+	}
+}
+
+tasks.named('check') {
+	dependsOn 'validateProperties'
 }
 
 tasks.withType(JavaCompile).configureEach {
