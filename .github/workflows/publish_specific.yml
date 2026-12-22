@@ -11,6 +11,7 @@ on:
           - '26.1.2'
           - '26.2'
           - '26.3'
+          - '26.4.1'
       loader:
         description: Mod loader (only fabric is supported)
         required: true

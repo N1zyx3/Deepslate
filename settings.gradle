@@ -13,7 +13,7 @@ plugins {
 	id 'dev.kikugie.stonecutter' version '0.10'
 }
 
-def minecraftVersions = ['26.1.2', '26.2', '26.3']
+def minecraftVersions = ['26.1.2', '26.2', '26.3', '26.4.1']
 
 stonecutter {
 	// Stonecutter defaults to Kotlin DSL; this project uses Groovy.
@@ -21,7 +21,7 @@ stonecutter {
 	centralScript = 'build.gradle'
 
 	create(getRootProject()) {
-		versions '26.1.2', '26.2', '26.3'
+		versions '26.1.2', '26.2', '26.3', '26.4.1'
 		vcsVersion = '26.3'
 	}
 }

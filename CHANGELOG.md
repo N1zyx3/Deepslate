@@ -6,7 +6,7 @@ All notable changes to Deepslate are documented in this file.
 
 ### Added
 
-- Initial multi-version Fabric release for Minecraft 26.1.2, 26.2 and 26.3.
+- Initial multi-version Fabric release for Minecraft 26.1.2, 26.2, 26.3 and 26.4.1.
 - YACL-backed configuration screen with optional Mod Menu integration.
 - Automated publishing to Modrinth and CurseForge through `me.modmuss50.mod-publish-plugin`.
 - Per-version publish tasks (`publish+All`, `publish+<mcVersion>`), dry-run publishing (`publishTest` or `-Ptest_publish`), and manual GitHub Actions publish workflows.

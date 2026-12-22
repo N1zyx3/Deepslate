@@ -1,6 +1,6 @@
 # Deepslate
 
-A lightweight multi-version Fabric mod for **Minecraft 26.1.2, 26.2 and 26.3**, built with [Stonecutter](https://stonecutter.kikugie.dev/) from a single shared source tree.
+A lightweight multi-version Fabric mod for **Minecraft 26.1.2, 26.2, 26.3 and 26.4.1**, built with [Stonecutter](https://stonecutter.kikugie.dev/) from a single shared source tree.
 
 ## Requirements
 
@@ -16,11 +16,12 @@ Deepslate stores its config in `config/deepslate.json5`. Open it in-game from th
 
 ## Versions
 
-| Minecraft | Fabric API     |
-|-----------|----------------|
-| 26.1.2    | 0.155.3+26.1.2 |
-| 26.2      | 0.161.0+26.2   |
-| 26.3      | 0.166.2+26.3   |
+| Minecraft | Fabric API       |
+|-----------|------------------|
+| 26.1.2    | 0.155.3+26.1.2   |
+| 26.2      | 0.161.0+26.2     |
+| 26.3      | 0.166.2+26.3     |
+| 26.4.1    | 0.170.1+26.4.1   |
 
 All build metadata and dependency versions live in the root `gradle.properties`.
 Per-version dependencies use the `deps.<name>.<minecraft_version>` keys.
