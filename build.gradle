@@ -1,6 +1,7 @@
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 	id 'maven-publish'
+	id 'me.modmuss50.mod-publish-plugin' version '2.2.1'
 }
 
 // All global settings live in the root gradle.properties.
@@ -10,6 +11,25 @@ def prop = { String name ->
 		throw new GradleException("Missing property '${name}' in gradle.properties")
 	}
 	value.toString()
+}
+
+def rootPropertiesFile = rootProject.file('gradle.properties')
+def rootProps = new Properties()
+rootPropertiesFile.withReader('UTF-8') { reader -> rootProps.load(reader) }
+
+def parseCsv = { String value ->
+	value == null ? [] : value.split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+}
+
+def settingsFile = rootProject.file('settings.gradle')
+def settingsText = settingsFile.getText('UTF-8')
+def versionsMatch = settingsText =~ /(?m)^\s*versions\s+(.+)$/
+if (!versionsMatch.find()) {
+	throw new GradleException('No versions declaration found in settings.gradle')
+}
+def settingsVersions = (versionsMatch.group(1) =~ /'([^']+)'/).collect { it[1] }
+if (settingsVersions.isEmpty()) {
+	throw new GradleException('No versions parsed from settings.gradle')
 }
 
 def mcVersion = sc.current.version
@@ -64,6 +84,9 @@ dependencies {
 	minecraft "com.mojang:minecraft:${mcVersion}"
 	implementation "net.fabricmc:fabric-loader:${prop('deps.fabric_loader')}"
 
+	// Minecraft 26.x is unobfuscated, so Loom disables remapping and does not create mod* configurations.
+	// Standard configurations are the intended setup for these mod dependencies.
+
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${nodeProp('deps.fabric_api')}"
 
@@ -75,54 +98,63 @@ dependencies {
 	localRuntime "com.terraformersmc:modmenu:${nodeProp('deps.modmenu')}"
 }
 
-processResources {
-	def expandProperties = [
-		"version"        : project.version,
-		"mod_id"         : modId,
-		"mod_name"       : prop('mod.name'),
-		"mod_description": prop('mod.description'),
-		"mod_authors"    : prop('mod.authors'),
-		"mod_license"    : prop('mod.license'),
-		"mod_homepage"   : prop('mod.homepage'),
-		"mod_sources"    : prop('mod.sources'),
-		"mod_icon"       : prop('mod.icon'),
-		"fabric_loader"  : prop('deps.fabric_loader'),
-		"java_version"   : javaVersion,
-		"minecraft_range": minecraftRange,
-		"yacl_version"   : nodeProp('deps.yacl'),
-		"modmenu_version": nodeProp('deps.modmenu'),
-	]
-	inputs.properties expandProperties
+// Collect resource placeholders automatically from mod.*, deps.* and per-node keys.
+def expandProperties = [
+	"version"     : project.version.toString(),
+	"java_version": javaVersion.toString(),
+]
+rootProps.stringPropertyNames().sort().each { key ->
+	def value = findProperty(key)
+	if (value == null) {
+		return
+	}
+	value = value.toString()
 
-	filesMatching("fabric.mod.json") {
+	if (key.startsWith('mod.')) {
+		expandProperties["mod_${key.substring(4)}"] = value
+	} else if (key.startsWith('deps.')) {
+		def rest = key.substring(5)
+		def nodeVersion = settingsVersions.find { version -> rest.endsWith(".${version}") }
+		if (nodeVersion != null) {
+			if (nodeVersion == mcVersion) {
+				def name = rest.substring(0, rest.length() - nodeVersion.length() - 1)
+				expandProperties[name] = value
+				expandProperties["${name}_version"] = value
+			}
+		} else {
+			expandProperties[rest] = value
+		}
+	}
+}
+
+def configureExpandedResources = { processTask ->
+	processTask.inputs.properties expandProperties
+	processTask.filesMatching([
+		'fabric.mod.json',
+		'deepslate.mixins.json',
+		'deepslate.client.mixins.json',
+		'pack.mcmeta',
+		'assets/*/lang/*.json',
+	]) {
 		expand expandProperties
 	}
 }
 
-def settingsFile = rootProject.file('settings.gradle')
-def rootPropertiesFile = rootProject.file('gradle.properties')
+tasks.matching { it.name == 'processResources' || it.name == 'processClientResources' }.configureEach { processTask ->
+	configureExpandedResources(processTask)
+}
 
 tasks.register('validateProperties') {
 	group = 'verification'
 	description = 'Checks that every per-node key in gradle.properties exists for every version in settings.gradle.'
 	doLast {
-		def settingsText = settingsFile.getText('UTF-8')
-		def versionsMatch = settingsText =~ /(?m)^\s*versions\s+(.+)$/
-		if (!versionsMatch.find()) {
-			throw new GradleException('No versions declaration found in settings.gradle')
-		}
-		def versions = (versionsMatch.group(1) =~ /'([^']+)'/).collect { it[1] }
-		if (versions.isEmpty()) {
-			throw new GradleException('No versions parsed from settings.gradle')
-		}
-
 		def props = new Properties()
-		rootPropertiesFile.withInputStream { props.load(it) }
+		rootPropertiesFile.withReader('UTF-8') { reader -> props.load(reader) }
 
 		def baseKeys = props.stringPropertyNames().findAll { key ->
-			versions.any { version -> key.endsWith(".${version}") }
+			settingsVersions.any { version -> key.endsWith(".${version}") }
 		}.collect { key ->
-			def version = versions.find { v -> key.endsWith(".${v}") }
+			def version = settingsVersions.find { v -> key.endsWith(".${v}") }
 			key.substring(0, key.length() - version.length() - 1)
 		}.unique().sort()
 
@@ -131,7 +163,7 @@ tasks.register('validateProperties') {
 		}
 
 		def missing = []
-		versions.each { version ->
+		settingsVersions.each { version ->
 			baseKeys.each { base ->
 				def key = "${base}.${version}".toString()
 				if (!props.containsKey(key)) {
@@ -142,12 +174,86 @@ tasks.register('validateProperties') {
 		if (!missing.isEmpty()) {
 			throw new GradleException("Missing per-node properties in gradle.properties: ${missing.join(', ')}")
 		}
-		logger.lifecycle("Validated {} per-node keys for versions: {}", baseKeys.size(), versions.join(', '))
+		logger.lifecycle("Validated {} per-node keys for versions: {}", baseKeys.size(), settingsVersions.join(', '))
 	}
 }
 
 tasks.named('check') {
 	dependsOn 'validateProperties'
+}
+
+// Publishing to Modrinth and CurseForge.
+def versionTypeRaw = prop('mod.version_type').trim().toUpperCase(Locale.ROOT)
+def versionType = versionTypeRaw == 'RELEASE' ? 'STABLE' : versionTypeRaw
+if (!(versionType in ['STABLE', 'BETA', 'ALPHA'])) {
+	throw new GradleException("Invalid mod.version_type '${prop('mod.version_type')}': use release, beta or alpha")
+}
+
+def requiredDeps = parseCsv(prop('mod.depends_required'))
+def optionalDeps = parseCsv(prop('mod.depends_optional'))
+def incompatibleDeps = parseCsv(prop('mod.depends_incompatible'))
+def embeddedDeps = parseCsv(prop('mod.depends_embedded'))
+
+def dryRunByTask = gradle.startParameter.taskNames.any { name ->
+	name == 'publishTest' || name.endsWith(':publishTest')
+}
+def dryRunByProperty = providers.gradleProperty('test_publish').map { value ->
+	def trimmed = value.trim()
+	trimmed.isEmpty() || trimmed.equalsIgnoreCase('true')
+}.orElse(false)
+def dryRunProvider = dryRunByTask ? providers.provider { true } : dryRunByProperty
+
+def changelogProvider = providers.fileContents(rootProject.layout.projectDirectory.file('CHANGELOG.md')).asText.map { text ->
+	def dependenciesLine = requiredDeps.isEmpty() ? 'none' : requiredDeps.join(', ')
+	def optionalLine = optionalDeps.isEmpty() ? 'none' : optionalDeps.join(', ')
+	"${text.trim()}\n\n---\n\n**Minecraft:** `${minecraftRange}`\n\n**Required dependencies:** ${dependenciesLine}\n\n**Optional dependencies:** ${optionalLine}".toString()
+}
+
+publishMods {
+	file = jar.archiveFile
+	changelog = changelogProvider
+	version = "${modVersion}+${mcVersion}"
+	displayName = "${prop('mod.name')} ${modVersion} for Minecraft ${mcVersion}"
+	type = versionType
+	modLoaders.add('fabric')
+	dryRun = dryRunProvider
+
+	modrinth {
+		projectId = prop('mod.modrinth_id')
+		accessToken = providers.environmentVariable('MODRINTH_API_KEY')
+		minecraftVersions.add(mcVersion)
+		requiredDeps.each { requires(it) }
+		optionalDeps.each { optional(it) }
+		incompatibleDeps.each { incompatible(it) }
+		embeddedDeps.each { embeds(it) }
+	}
+
+	curseforge {
+		projectId = prop('mod.curseforge_id')
+		accessToken = providers.environmentVariable('CURSEFORGE_API_KEY')
+		minecraftVersions.add(mcVersion)
+		client = true
+		server = true
+		javaVersions.add(JavaVersion.toVersion(javaVersion))
+		requiredDeps.each { requires(it) }
+		optionalDeps.each { optional(it) }
+		incompatibleDeps.each { incompatible(it) }
+		embeddedDeps.each { embeds(it) }
+	}
+}
+
+tasks.named('publishMods') {
+	dependsOn 'build'
+	// When publishing multiple versions, finish every build before uploading anything.
+	settingsVersions.findAll { version -> version != mcVersion }.each { version ->
+		mustRunAfter ":${version}:build"
+	}
+}
+
+tasks.register('publishTest') {
+	group = 'publishing'
+	description = 'Dry-runs publishing without uploading.'
+	dependsOn tasks.named('publishMods')
 }
 
 tasks.withType(JavaCompile).configureEach {

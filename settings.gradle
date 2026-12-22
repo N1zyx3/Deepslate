@@ -13,6 +13,8 @@ plugins {
 	id 'dev.kikugie.stonecutter' version '0.10'
 }
 
+def minecraftVersions = ['26.1.2', '26.2', '26.3']
+
 stonecutter {
 	// Stonecutter defaults to Kotlin DSL; this project uses Groovy.
 	kotlinController = false
@@ -21,6 +23,28 @@ stonecutter {
 	create(getRootProject()) {
 		versions '26.1.2', '26.2', '26.3'
 		vcsVersion = '26.3'
+	}
+}
+
+// Aggregate build/publish tasks live on the root project because the central script
+// is only applied to the version subprojects.
+gradle.rootProject { root ->
+	root.tasks.register('publish+All') {
+		group = 'publishing'
+		description = 'Builds and publishes every Minecraft version from settings.gradle.'
+		dependsOn minecraftVersions.collectMany { version -> [":${version}:build", ":${version}:publishMods"] }
+	}
+	minecraftVersions.each { version ->
+		root.tasks.register("publish+${version}") {
+			group = 'publishing'
+			description = "Builds and publishes Minecraft ${version}."
+			dependsOn ":${version}:build", ":${version}:publishMods"
+		}
+	}
+	root.tasks.register('publishTest') {
+		group = 'publishing'
+		description = 'Dry-runs publishing for every Minecraft version without uploading.'
+		dependsOn minecraftVersions.collect { version -> ":${version}:publishTest" }
 	}
 }
 

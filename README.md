@@ -39,6 +39,19 @@ Jars are written to `versions/<version>/build/libs/`.
 
 CI builds every version declared in `settings.gradle` in a separate matrix job.
 
+## Publishing
+
+Publishing uses [`me.modmuss50.mod-publish-plugin`](https://modmuss50.github.io/mod-publish-plugin/) and sends releases to Modrinth and CurseForge. Project IDs, release type and platform dependencies live in the root `gradle.properties` (`mod.modrinth_id`, `mod.curseforge_id`, `mod.version_type`, `mod.depends_*`). Release notes come from [`CHANGELOG.md`](CHANGELOG.md).
+
+```bash
+./gradlew publish+All                      # build and publish every version
+./gradlew publish+26.3                     # build and publish a single version
+./gradlew publishTest                      # dry-run every version without uploading
+./gradlew publish+26.3 -Ptest_publish=true # dry-run a single version
+```
+
+Real publishing requires the `MODRINTH_API_KEY` and `CURSEFORGE_API_KEY` environment variables (or GitHub Actions secrets with the same names). Manual workflows `publish_all.yml` and `publish_specific.yml` accept `loader` and `dry_run` inputs (plus `version` for a single release).
+
 ## License
 
 Deepslate is licensed under the MIT License. See [LICENSE](LICENSE).
