@@ -1,0 +1,52 @@
+name: publish_26.4.1
+on:
+  workflow_dispatch:
+    inputs:
+      loader:
+        description: Mod loader (only fabric is supported)
+        required: true
+        default: fabric
+        type: choice
+        options:
+          - fabric
+      dry_run:
+        description: Validate metadata and stage artifacts without uploading
+        required: true
+        default: false
+        type: boolean
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v6
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+      - name: setup jdk
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+      - name: setup gradle
+        uses: gradle/actions/setup-gradle@v6
+      - name: make gradle wrapper executable
+        run: chmod +x ./gradlew
+      - name: publish 26.4.1
+        env:
+          TARGET_LOADER: ${{ inputs.loader }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          MODRINTH_API_KEY: ${{ secrets.MODRINTH_API_KEY }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          if [ "${TARGET_LOADER}" != "fabric" ]; then
+            echo "Unsupported loader: ${TARGET_LOADER}" >&2
+            exit 1
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            ./gradlew "publish+26.4.1" -Ptest_publish=true --no-parallel
+          else
+            ./gradlew "publish+26.4.1" --no-parallel
+          fi

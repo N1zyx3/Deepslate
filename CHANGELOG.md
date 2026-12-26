@@ -2,6 +2,22 @@
 
 All notable changes to Deepslate are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Per-version publish workflow generator (`generatePublishWorkflows`).
+- `buildAndCollect+All` / `buildAndCollect+<version>` tasks that build nodes and collect jars into root `build/libs/`.
+- Issue templates (bug report with `latest.log` request, feature request) and a pull request template.
+- Dependency update report task (`checkDependencyUpdates`) for Fabric Maven and Modrinth.
+- Generated IDE metadata: `versions/active.txt` and IDEA Gradle run configurations (`generateIdeFiles`).
+- Gitignored `personal.properties` generation and `runClient` wiring (`generatePersonalProperties`).
+- Modrinth test-asset download task (`downloadTestAssets`) driven by `test_assets`.
+- Access widener placeholder (`deepslate.accesswidener`) and access transformer placeholder.
+- MixinExtras compile-time dependency.
+- Debug-aware `DeepslateLogger` helpers and platform-independent `CommonEntrypoint` / `ClientEntrypoint`.
+- Config helpers (`reload`, `save`, `isEnabled`, `isDebugLogging`).
+
 ## [1.0.0] - 2026-12-22
 
 ### Added

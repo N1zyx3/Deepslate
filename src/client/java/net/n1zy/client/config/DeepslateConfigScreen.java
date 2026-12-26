@@ -44,7 +44,7 @@ public final class DeepslateConfigScreen {
 								.controller(TickBoxControllerBuilder::create)
 								.build())
 						.build())
-				.save(DeepslateConfig.HANDLER::save)
+				.save(DeepslateConfig::save)
 				.build()
 				.generateScreen(parent);
 	}

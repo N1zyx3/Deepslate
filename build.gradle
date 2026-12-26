@@ -47,6 +47,11 @@ version = "${modVersion}+${mcVersion}"
 base.archivesName = modId
 
 repositories {
+	// Fabric Maven — Fabric API and MixinExtras.
+	maven {
+		name = 'Fabric'
+		url = 'https://maven.fabricmc.net/'
+	}
 	// YACL — required config library and screen provider.
 	maven {
 		name = 'Xander Maven'
@@ -64,6 +69,8 @@ loom {
 
 	// Loom expects fabric.mod.json in each version project; point it at the shared one.
 	fabricModJsonPath = rootProject.file('src/main/resources/fabric.mod.json')
+	// Access widener placeholder shared by all nodes.
+	accessWidenerPath = rootProject.file('src/main/resources/deepslate.accesswidener')
 
 	mods {
 		"${modId}" {
@@ -96,6 +103,9 @@ dependencies {
 	// Mod Menu is optional: compile against its API, but keep it out of required runtime deps.
 	compileOnly "com.terraformersmc:modmenu:${nodeProp('deps.modmenu')}"
 	localRuntime "com.terraformersmc:modmenu:${nodeProp('deps.modmenu')}"
+
+	// MixinExtras — compile-time API; Fabric Loader 0.20.1+ already bundles it at runtime.
+	compileOnly "io.github.llamalad7:mixinextras-fabric:${prop('deps.mixin_extras')}"
 }
 
 // Collect resource placeholders automatically from mod.*, deps.* and per-node keys.
@@ -254,6 +264,200 @@ tasks.register('publishTest') {
 	group = 'publishing'
 	description = 'Dry-runs publishing without uploading.'
 	dependsOn tasks.named('publishMods')
+}
+
+// ------------------------------------------------------------
+// P2 development/build helpers
+// ------------------------------------------------------------
+
+// Builds this node and collects its jar in the root build/libs directory.
+tasks.register('buildAndCollect', Copy) {
+	group = 'build'
+	description = "Builds Minecraft ${mcVersion} and copies its jar into root build/libs."
+	dependsOn 'build'
+	from tasks.named('jar').flatMap { it.archiveFile }
+	into rootProject.layout.buildDirectory.dir('libs')
+}
+
+// Personal, gitignored settings for local runClient launches.
+def personalFile = rootProject.file('personal.properties')
+def personalProps = new Properties()
+if (personalFile.isFile()) {
+	personalFile.withReader('UTF-8') { reader -> personalProps.load(reader) }
+}
+def personalValue = { String key -> (personalProps.getProperty(key) ?: '').trim() }
+
+tasks.matching { it.name == 'runClient' }.configureEach { task ->
+	if (task instanceof org.gradle.api.tasks.JavaExec) {
+		personalValue('player.name').with { value ->
+			if (!value.isEmpty()) {
+				task.systemProperty 'deepslate.dev.player', value
+			}
+		}
+		personalValue('player.uuid').with { value ->
+			if (!value.isEmpty()) {
+				task.systemProperty 'deepslate.dev.uuid', value
+			}
+		}
+		personalValue('alt_accounts').with { value ->
+			if (!value.isEmpty()) {
+				task.systemProperty 'deepslate.dev.alt_accounts', value
+			}
+		}
+		personalValue('hot_swap').with { value ->
+			if (!value.isEmpty()) {
+				task.systemProperty 'deepslate.dev.hot_swap', value
+			}
+		}
+		personalValue('quick_play.world').with { world ->
+			if (!world.isEmpty()) {
+				task.programArgs '--quickPlaySingleplayer', world
+			}
+		}
+	}
+}
+
+def modrinthUserAgent = "deepslate/${modVersion} (${prop('mod.homepage')})"
+
+def modrinthGet = { String endpoint ->
+	def client = java.net.http.HttpClient.newBuilder()
+			.followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+			.connectTimeout(java.time.Duration.ofSeconds(15))
+			.build()
+	def request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("https://api.modrinth.com/v2${endpoint}"))
+			.header('User-Agent', modrinthUserAgent)
+			.header('Accept', 'application/json')
+			.GET()
+			.build()
+	def response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8))
+	if (response.statusCode() < 200 || response.statusCode() >= 300) {
+		throw new GradleException("Modrinth API ${endpoint} failed with HTTP ${response.statusCode()}")
+	}
+	new groovy.json.JsonSlurper().parseText(response.body())
+}
+
+// Downloads test assets listed in test_assets from Modrinth into this node's run/mods.
+def testAssets = parseCsv(findProperty('test_assets')?.toString())
+def testAssetsModsDir = layout.projectDirectory.dir('run/mods').asFile
+tasks.register('downloadTestAssets') {
+	group = 'development'
+	description = "Downloads test_assets from Modrinth for Minecraft ${mcVersion} into run/mods."
+	doLast {
+		if (testAssets.isEmpty()) {
+			logger.lifecycle('test_assets is empty; nothing to download for Minecraft {}.', mcVersion)
+			return
+		}
+		def modsDir = testAssetsModsDir
+		modsDir.mkdirs()
+		def loadersQuery = java.net.URLEncoder.encode('["fabric"]', 'UTF-8')
+		def gameVersionsQuery = java.net.URLEncoder.encode("[\"${mcVersion}\"]", 'UTF-8')
+		def client = java.net.http.HttpClient.newBuilder()
+				.followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+				.connectTimeout(java.time.Duration.ofSeconds(20))
+				.build()
+
+		testAssets.each { String token ->
+			def parts = token.split('@', 2)
+			def slug = parts[0].trim()
+			def wantedVersion = parts.length > 1 ? parts[1].trim() : null
+			def versions = modrinthGet("/project/${slug}/version?loaders=${loadersQuery}&game_versions=${gameVersionsQuery}")
+			if (!(versions instanceof List) || versions.isEmpty()) {
+				throw new GradleException("No Modrinth versions of '${slug}' found for Minecraft ${mcVersion} (fabric)")
+			}
+			def selected = wantedVersion != null
+					? versions.find { it.version_number == wantedVersion || it.id == wantedVersion }
+					: versions[0]
+			if (selected == null) {
+				throw new GradleException("Version '${wantedVersion}' of '${slug}' not found for Minecraft ${mcVersion}")
+			}
+			def files = selected.files
+			def file = files?.find { it.primary } ?: files?.find { it != null }
+			if (file == null) {
+				throw new GradleException("No downloadable files for '${slug}' version '${selected.version_number}'")
+			}
+			def target = new File(modsDir, file.filename.toString())
+			def request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(file.url.toString()))
+					.header('User-Agent', modrinthUserAgent)
+					.GET()
+					.build()
+			def response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofInputStream())
+			if (response.statusCode() < 200 || response.statusCode() >= 300) {
+				response.body().close()
+				throw new GradleException("Failed to download '${file.filename}' (HTTP ${response.statusCode()})")
+			}
+			response.body().withCloseable { input ->
+				java.nio.file.Files.copy(input, target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+			}
+			logger.lifecycle('Downloaded test asset {} {} -> {}', slug, selected.version_number, target)
+		}
+	}
+}
+
+// Reports available dependency updates from Maven/Modrinth without changing any files.
+def currentFabricApi = nodeProp('deps.fabric_api')
+def currentYacl = nodeProp('deps.yacl')
+def currentModmenu = nodeProp('deps.modmenu')
+tasks.register('checkDependencyUpdates') {
+	group = 'verification'
+	description = "Checks deps.* for Minecraft ${mcVersion} against Fabric Maven and Modrinth."
+	doLast {
+		def updates = []
+		def failures = []
+
+		// Fabric API: newest version with the exact +<mcVersion> suffix from Fabric Maven metadata.
+		try {
+			def url = 'https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml'
+			def response = java.net.http.HttpClient.newHttpClient().send(
+					java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+							.header('User-Agent', modrinthUserAgent)
+							.GET().build(),
+					java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8))
+			if (response.statusCode() < 200 || response.statusCode() >= 300) {
+				throw new GradleException("HTTP ${response.statusCode()}")
+			}
+			def metadata = new groovy.xml.XmlSlurper().parseText(response.body())
+			def matching = metadata.versioning.versions.version.collect { it.text() }
+					.findAll { it.endsWith("+${mcVersion}") }
+			if (!matching.isEmpty()) {
+				def latest = matching.last()
+				if (latest != currentFabricApi) {
+					updates << "deps.fabric_api.${mcVersion}: ${currentFabricApi} -> ${latest}"
+				}
+			}
+		} catch (Throwable t) {
+			failures << "fabric_api: ${t.message}"
+		}
+
+		// YACL and Mod Menu: newest Modrinth version for this Minecraft version and fabric loader.
+		def loadersQuery = java.net.URLEncoder.encode('["fabric"]', 'UTF-8')
+		def gameVersionsQuery = java.net.URLEncoder.encode("[\"${mcVersion}\"]", 'UTF-8')
+		[
+			['yacl', 'deps.yacl', currentYacl],
+			['modmenu', 'deps.modmenu', currentModmenu],
+		].each { entry ->
+			def slug = entry[0]
+			def key = entry[1]
+			def current = entry[2]
+			try {
+				def versions = modrinthGet("/project/${slug}/version?loaders=${loadersQuery}&game_versions=${gameVersionsQuery}")
+				if (versions instanceof List && !versions.isEmpty()) {
+					def latest = versions[0].version_number.toString()
+					if (latest != current) {
+						updates << "${key}.${mcVersion}: ${current} -> ${latest}"
+					}
+				}
+			} catch (Throwable t) {
+				failures << "${slug}: ${t.message}"
+			}
+		}
+
+		if (!updates.isEmpty()) {
+			updates.each { logger.lifecycle('Update available: {}', it) }
+		} else if (failures.isEmpty()) {
+			logger.lifecycle('All dependency versions for Minecraft {} are up to date.', mcVersion)
+		}
+		failures.each { logger.warn('Could not check dependency updates: {}', it) }
+	}
 }
 
 tasks.withType(JavaCompile).configureEach {

@@ -4,36 +4,18 @@ import net.fabricmc.api.ModInitializer;
 
 import net.minecraft.resources.Identifier;
 
-import net.n1zy.config.DeepslateConfig;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import net.n1zy.entrypoint.CommonEntrypoint;
+import net.n1zy.log.DeepslateLogger;
 
 public class Deepslate implements ModInitializer {
 	public static final String MOD_ID = "deepslate";
 
-	// This logger is used to write text to the console and the log file.
-	// It is considered best practice to use your mod id as the logger's name.
-	// That way, it's clear which mod wrote info, warnings, and errors.
-	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+	// Logger named after the mod id so log lines clearly show their origin.
+	public static final DeepslateLogger LOGGER = new DeepslateLogger(MOD_ID);
 
 	@Override
 	public void onInitialize() {
-		// This code runs as soon as Minecraft is in a mod-load-ready state.
-		// However, some things (like resources) may still be uninitialized.
-		// Proceed with mild caution.
-
-		// YACL reads (or creates) config/deepslate.json5 before anything uses the config.
-		DeepslateConfig.HANDLER.load();
-		DeepslateConfig config = DeepslateConfig.get();
-
-		if (config.debugLogging) {
-			LOGGER.debug("Configuration loaded: enabled={}, debugLogging={}", config.enabled, config.debugLogging);
-		}
-
-		if (config.enabled) {
-			LOGGER.info("Hello Fabric world!");
-		}
+		CommonEntrypoint.init();
 	}
 
 	public static Identifier id(String path) {

@@ -34,4 +34,22 @@ public final class DeepslateConfig {
 	public static DeepslateConfig get() {
 		return HANDLER.instance();
 	}
+
+	public static void reload() {
+		HANDLER.load();
+	}
+
+	public static void save() {
+		HANDLER.save();
+	}
+
+	public static boolean isEnabled() {
+		DeepslateConfig config = get();
+		return config != null && config.enabled;
+	}
+
+	public static boolean isDebugLogging() {
+		DeepslateConfig config = get();
+		return config != null && config.debugLogging;
+	}
 }

@@ -29,6 +29,8 @@ stonecutter {
 // Aggregate build/publish tasks live on the root project because the central script
 // is only applied to the version subprojects.
 gradle.rootProject { root ->
+	def rootDir = root.layout.projectDirectory.asFile
+
 	root.tasks.register('publish+All') {
 		group = 'publishing'
 		description = 'Builds and publishes every Minecraft version from settings.gradle.'
@@ -45,6 +47,193 @@ gradle.rootProject { root ->
 		group = 'publishing'
 		description = 'Dry-runs publishing for every Minecraft version without uploading.'
 		dependsOn minecraftVersions.collect { version -> ":${version}:publishTest" }
+	}
+
+	// Build every node and collect all jars into root build/libs.
+	root.tasks.register('buildAndCollect+All') {
+		group = 'build'
+		description = 'Builds every Minecraft version and collects artifacts into root build/libs.'
+		dependsOn minecraftVersions.collect { version -> ":${version}:buildAndCollect" }
+		doLast {
+			def libsDir = new File(rootDir, 'build/libs')
+			def jars = libsDir.isDirectory()
+					? (libsDir.listFiles() ?: []).findAll { it.isFile() && it.name.endsWith('.jar') }.sort { it.name }
+					: []
+			jars.each { artifact -> logger.lifecycle('Collected: {}', artifact.name) }
+		}
+	}
+	minecraftVersions.each { version ->
+		root.tasks.register("buildAndCollect+${version}") {
+			group = 'build'
+			description = "Builds Minecraft ${version} and collects its jar into root build/libs."
+			dependsOn ":${version}:buildAndCollect"
+		}
+	}
+	root.tasks.register('checkDependencyUpdates') {
+		group = 'verification'
+		description = 'Checks deps.* against Fabric Maven and Modrinth for every Minecraft version.'
+		dependsOn minecraftVersions.collect { version -> ":${version}:checkDependencyUpdates" }
+	}
+	root.tasks.register('downloadTestAssets') {
+		group = 'development'
+		description = 'Downloads test_assets from Modrinth for every Minecraft version.'
+		dependsOn minecraftVersions.collect { version -> ":${version}:downloadTestAssets" }
+	}
+
+	// Generates a manual dispatch workflow for every Minecraft version in settings.gradle.
+	def workflowDir = new File(rootDir, '.github/workflows')
+	def workflowFiles = minecraftVersions.collect { version -> new File(workflowDir, "publish_${version}.yml") }
+	root.tasks.register('generatePublishWorkflows') {
+		group = 'publishing'
+		description = 'Generates .github/workflows/publish_<version>.yml for every Minecraft version.'
+		inputs.file(new File(rootDir, 'settings.gradle'))
+		inputs.file(new File(rootDir, 'stonecutter.gradle'))
+		outputs.files(workflowFiles)
+		doLast {
+			def template = '''name: publish___VERSION__
+on:
+  workflow_dispatch:
+    inputs:
+      loader:
+        description: Mod loader (only fabric is supported)
+        required: true
+        default: fabric
+        type: choice
+        options:
+          - fabric
+      dry_run:
+        description: Validate metadata and stage artifacts without uploading
+        required: true
+        default: false
+        type: boolean
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v6
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+      - name: setup jdk
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+      - name: setup gradle
+        uses: gradle/actions/setup-gradle@v6
+      - name: make gradle wrapper executable
+        run: chmod +x ./gradlew
+      - name: publish __VERSION__
+        env:
+          TARGET_LOADER: ${{ inputs.loader }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          MODRINTH_API_KEY: ${{ secrets.MODRINTH_API_KEY }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          if [ "${TARGET_LOADER}" != "fabric" ]; then
+            echo "Unsupported loader: ${TARGET_LOADER}" >&2
+            exit 1
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            ./gradlew "publish+__VERSION__" -Ptest_publish=true --no-parallel
+          else
+            ./gradlew "publish+__VERSION__" --no-parallel
+          fi
+'''
+			workflowDir.mkdirs()
+			workflowFiles.eachWithIndex { file, index ->
+				file.setText(template.replace('__VERSION__', minecraftVersions[index]), 'UTF-8')
+			}
+			logger.lifecycle('Generated {} publish workflows in {}', workflowFiles.size(), workflowDir)
+		}
+	}
+
+	// Generates versions/active.txt and local IDEA Gradle run configurations.
+	def activeFile = new File(rootDir, 'versions/active.txt')
+	def stonecutterText = new File(rootDir, 'stonecutter.gradle').getText('UTF-8')
+	def activeMatch = stonecutterText =~ /(?m)^\s*stonecutter\.active\s+'([^']+)'/
+	def activeVersion = activeMatch.find() ? activeMatch.group(1) : minecraftVersions.last()
+	def ideaRunsDir = new File(rootDir, '.idea/runConfigurations')
+	def ideaRunFiles = []
+	minecraftVersions.each { version ->
+		[
+			["Deepslate ${version} Client", ":${version}:runClient"],
+			["Deepslate ${version} Server", ":${version}:runServer"],
+			["Deepslate ${version} Datagen", ":${version}:runDatagen"],
+		].each { entry ->
+			def safeName = entry[0].replaceAll(/[^A-Za-z0-9._-]/, '_')
+			ideaRunFiles << [new File(ideaRunsDir, "${safeName}.xml"), entry[0], entry[1]]
+		}
+	}
+	root.tasks.register('generateIdeFiles') {
+		group = 'ide'
+		description = 'Generates versions/active.txt and IDEA run configurations for all Minecraft versions.'
+		inputs.file(new File(rootDir, 'stonecutter.gradle'))
+		inputs.file(new File(rootDir, 'settings.gradle'))
+		outputs.file(activeFile)
+		outputs.files(ideaRunFiles.collect { it[0] })
+		doLast {
+			activeFile.parentFile.mkdirs()
+			activeFile.setText("${activeVersion}\n", 'UTF-8')
+			ideaRunsDir.mkdirs()
+			ideaRunFiles.each { entry ->
+				def file = entry[0]
+				def name = entry[1]
+				def taskName = entry[2]
+				file.setText("""<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="${name}" type="GradleRunConfiguration" factoryName="Gradle">
+    <ExternalSystemSettings>
+      <option name="executionName" />
+      <option name="externalProjectPath" value="\$PROJECT_DIR\$" />
+      <option name="externalSystemIdString" value="GRADLE" />
+      <option name="scriptParameters" value="" />
+      <option name="taskDescriptions">
+        <list />
+      </option>
+      <option name="taskNames">
+        <list>
+          <option value="${taskName}" />
+        </list>
+      </option>
+      <option name="vmOptions" />
+    </ExternalSystemSettings>
+    <ExternalSystemDebugServerProcess>true</ExternalSystemDebugServerProcess>
+    <ExternalSystemReattachDebugProcess>true</ExternalSystemReattachDebugProcess>
+    <DebugAllEnabled>false</DebugAllEnabled>
+    <RunAsTest>false</RunAsTest>
+    <method v="2" />
+  </configuration>
+</component>
+""", 'UTF-8')
+			}
+			logger.lifecycle('Active Stonecutter version {}; generated {} IDEA run configurations', activeVersion, ideaRunFiles.size())
+		}
+	}
+
+	// Creates a gitignored personal.properties file for local runClient settings.
+	def personalFile = new File(rootDir, 'personal.properties')
+	root.tasks.register('generatePersonalProperties') {
+		group = 'development'
+		description = 'Creates gitignored personal.properties with local runClient defaults if missing.'
+		outputs.file(personalFile)
+		doLast {
+			if (personalFile.exists()) {
+				logger.lifecycle('{} already exists; leaving it unchanged.', personalFile)
+				return
+			}
+			personalFile.setText('''# Personal development settings for runClient (gitignored).
+# Consumed by build.gradle.
+player.name=Dev
+player.uuid=
+quick_play.world=
+alt_accounts=
+hot_swap=false
+''', 'UTF-8')
+			logger.lifecycle('Created {}', personalFile)
+		}
 	}
 }
 

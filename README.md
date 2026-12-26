@@ -34,11 +34,25 @@ Per-version dependencies use the `deps.<name>.<minecraft_version>` keys.
 ./gradlew :26.3:runClient          # run a specific version
 ./gradlew validateProperties       # check that all per-node keys exist for every version
 ./gradlew stonecutterSwitchTo26.2  # switch the shared src/ to 26.2
+./gradlew buildAndCollect+All      # build every version and collect jars into build/libs/
+./gradlew buildAndCollect+26.3     # build and collect a single version
 ```
 
 Jars are written to `versions/<version>/build/libs/`.
+Collected jars from `buildAndCollect+*` are written to the root `build/libs/`.
 
 CI builds every version declared in `settings.gradle` in a separate matrix job.
+
+### Development helpers
+
+- `./gradlew generatePublishWorkflows` generates `.github/workflows/publish_<version>.yml` for every version in `settings.gradle`.
+- `./gradlew generateIdeFiles` updates `versions/active.txt` and local IDEA Gradle run configurations.
+- `./gradlew generatePersonalProperties` creates the gitignored `personal.properties` template used by `runClient` for player name, UUID, quick-play world, alt accounts and hot swap.
+- `./gradlew downloadTestAssets` downloads the Modrinth entries listed in `test_assets` (slugs or `slug@version`) into each node's `run/mods`.
+- `./gradlew checkDependencyUpdates` reports newer Fabric API, YACL and Mod Menu versions without editing `gradle.properties`.
+- Access widener support is wired through `src/main/resources/deepslate.accesswidener` (empty placeholder in the `official` namespace for unobfuscated 26.x); MixinExtras is available as a compile-time dependency (bundled by Fabric Loader 0.20.1+).
+
+See [`docs/development-tasks.md`](docs/development-tasks.md) for details.
 
 ## Publishing
 
