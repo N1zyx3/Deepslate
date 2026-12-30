@@ -4,16 +4,16 @@
 
 ## 1. Модель
 
-Узел (node) — это одна пара **Minecraft × загрузчик**, например `26.3-fabric` или `26.3-neoforge`.
+Узел (node) — это одна пара **Minecraft × загрузчик**, например `26.4.1-fabric` или `26.4.1-neoforge`.
 
 - `settings.gradle` содержит матрицу поддерживаемых пар и создаёт из неё узлы Stonecutter.
 - У каждого загрузчика свой build-скрипт `build-<loader>.gradle`. Stonecutter назначает его узлам этого загрузчика.
 - `gradle/node-common.gradle` содержит общие для всех загрузчиков конвенции: Java, исходники, раскрытие плейсхолдеров, публикацию, сбор артефактов, тестовые ассеты и `validateNode`.
 - `stonecutter.properties.toml` хранит метаданные мода, версии загрузчиков и зависимостей.
-- `gradle.properties` хранит только параметры Gradle, `java.version` и версии build-плагинов (`loom_version`, `publish_plugin_version`).
+- `gradle.properties` хранит только параметры Gradle, `java.version` и версии build-плагинов (`loom_version`, `publish_plugin_version`, `neoforge_toolchain_version`).
 - `stonecutter.gradle` хранит активный узел для IDE и общих исходников.
 
-Сейчас включён только `fabric`. `neoforge` и `forge` уже перечислены в матрице с пустыми списками версий: это отключённые загрузчики.
+Сейчас `fabric` и `neoforge` включены для `26.4.1`. `forge` перечислен в матрице с пустым списком версий: это отключённый загрузчик.
 
 ### Каталоги
 

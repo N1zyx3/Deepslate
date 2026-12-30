@@ -1,4 +1,4 @@
 // Active node for the shared src/ directory and IDE classpath.
 // Switch with: ./gradlew stonecutterSwitchTo<node>  (or the IntelliJ plugin)
 // The node must be declared in the supported matrix in settings.gradle.
-stonecutter.active '26.3-fabric'
+stonecutter.active '26.4.1-fabric'

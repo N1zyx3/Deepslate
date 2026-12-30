@@ -9,7 +9,7 @@
 mod.id = "deepslate"
 mod.version = "1.0.0"
 mod.name = "Deepslate"
-mod.description = "A lightweight multi-version mod for Minecraft 26.1.2, 26.2, 26.3 and 26.4.1."
+mod.description = "A lightweight multi-version mod for Minecraft 26.4.1."
 mod.authors = "N1zyyy"
 mod.license = "MIT"
 mod.homepage = "https://github.com/N1zyx3/Deepslate"
@@ -41,26 +41,24 @@ optional = "modmenu"
 incompatible = ""
 embedded = ""
 
-[fabric."26.1.2"]
-fabric_api = "0.155.3+26.1.2"
-yacl = "3.9.7+26.1-fabric"
-modmenu = "18.0.2"
-minecraft_range = ">=26.1 <26.2"
-
-[fabric."26.2"]
-fabric_api = "0.161.0+26.2"
-yacl = "3.9.7+26.2-fabric"
-modmenu = "20.0.3"
-minecraft_range = ">=26.2 <26.3"
-
-[fabric."26.3"]
-fabric_api = "0.166.2+26.3"
-yacl = "3.9.7+26.3-fabric"
-modmenu = "21.0.1"
-minecraft_range = ">=26.3 <26.4"
-
 [fabric."26.4.1"]
 fabric_api = "0.170.1+26.4.1"
 yacl = "3.9.12+26.4-fabric"
 modmenu = "22.0.0-rc.3"
 minecraft_range = ">=26.4 <26.5"
+
+# ------------------------------------------------------------
+# NeoForge
+# ------------------------------------------------------------
+
+[neoforge]
+loader = "26.4.1.7-beta"
+requires = "yacl"
+optional = ""
+incompatible = ""
+embedded = ""
+
+[neoforge."26.4.1"]
+neoforge = "26.4.1.7-beta"
+yacl = "3.9.12+26.4-neoforge"
+minecraft_range = "[26.4,26.5)"

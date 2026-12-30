@@ -1,0 +1,139 @@
+plugins {
+	id 'net.neoforged.moddev' version "${neoforge_toolchain_version}"
+	id 'maven-publish'
+	id 'me.modmuss50.mod-publish-plugin' version "${publish_plugin_version}"
+}
+
+// Every node is a (Minecraft version, loader) pair. Structured properties are
+// resolved with both tags, so loader-wide values come from [neoforge] and
+// per-version values from [neoforge."<mcVersion>"].
+def mcVersion = sc.current.version
+sc.properties.tags(mcVersion, 'neoforge')
+
+def nodeValue = { String key ->
+	def value = sc.properties.getOrNull(key)
+	if (value == null || value.toString().trim().isEmpty()) {
+		throw new GradleException("Missing property '${key}' for NeoForge node ${mcVersion}-neoforge in stonecutter.properties.toml")
+	}
+	value.toString()
+}
+
+def modId = nodeValue('mod.id')
+def modVersion = nodeValue('mod.version')
+def modHomepage = nodeValue('mod.homepage')
+def neoforgeVersion = nodeValue('neoforge')
+def yaclVersion = nodeValue('yacl')
+
+ext.loaderId = 'neoforge'
+ext.modLoaders = ['neoforge']
+ext.requiredNodeKeys = ['loader', 'neoforge', 'yacl', 'minecraft_range']
+ext.loaderExpansion = [
+		neoforge       : neoforgeVersion,
+		yacl           : yaclVersion,
+		minecraft_range: nodeValue('minecraft_range'),
+]
+
+apply from: rootProject.file('gradle/node-common.gradle')
+
+repositories {
+	maven {
+		name = 'NeoForged'
+		url = 'https://maven.neoforged.net/releases'
+	}
+	// YACL - required config library and screen provider.
+	maven {
+		name = 'Xander Maven'
+		url = 'https://maven.isxander.dev/releases'
+	}
+}
+
+neoForge {
+	version = neoforgeVersion
+	addModdingDependenciesTo sourceSets.nodeSources
+	accessTransformers.from rootProject.file('src/loader/neoforge/resources/META-INF/accesstransformer.cfg')
+
+	runs {
+		client {
+			client()
+		}
+		server {
+			server()
+		}
+		data {
+			clientData()
+		}
+	}
+
+	mods {
+		"${modId}" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.nodeSources
+		}
+	}
+}
+
+dependencies {
+	implementation "dev.isxander:yet-another-config-lib:${yaclVersion}"
+}
+
+// ---------------------------------------------------------------------------
+// NeoForge-specific dependency update check
+// ---------------------------------------------------------------------------
+def modrinthUserAgent = "${modId}/${modVersion} (${modHomepage})"
+// Capture the helper before task execution so the task action never touches project.ext.
+def fetchModrinth = project.ext.modrinthGet
+
+tasks.register('checkDependencyUpdates') {
+	group = 'verification'
+	description = "Checks NeoForge dependencies for node ${mcVersion}-neoforge without changing files."
+	doLast {
+		def updates = []
+		def failures = []
+
+		// NeoForge: newest version with the exact <mcVersion>. prefix from NeoForged Maven metadata.
+		try {
+			def url = 'https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml'
+			def response = java.net.http.HttpClient.newHttpClient().send(
+					java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+							.header('User-Agent', modrinthUserAgent)
+							.GET().build(),
+					java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8))
+			if (response.statusCode() < 200 || response.statusCode() >= 300) {
+				throw new GradleException("HTTP ${response.statusCode()}")
+			}
+			def metadata = new groovy.xml.XmlSlurper().parseText(response.body())
+			def matching = metadata.versioning.versions.version.collect { it.text() }
+					.findAll { it.startsWith("${mcVersion}.") }
+			if (!matching.isEmpty()) {
+				def latest = matching.last()
+				if (latest != neoforgeVersion) {
+					updates << "neoforge: ${neoforgeVersion} -> ${latest}"
+				}
+			}
+		} catch (Throwable t) {
+			failures << "neoforge: ${t.message}"
+		}
+
+		// YACL: newest Modrinth version for this node's loader and game version.
+		try {
+			def loadersQuery = java.net.URLEncoder.encode('["neoforge"]', 'UTF-8')
+			def gameVersionsQuery = java.net.URLEncoder.encode("[\"${mcVersion}\"]", 'UTF-8')
+			def versions = fetchModrinth("/project/yacl/version?loaders=${loadersQuery}&game_versions=${gameVersionsQuery}")
+			if (versions instanceof List && !versions.isEmpty()) {
+				def latest = versions[0].version_number.toString()
+				if (latest != yaclVersion) {
+					updates << "yacl: ${yaclVersion} -> ${latest}"
+				}
+			}
+		} catch (Throwable t) {
+			failures << "yacl: ${t.message}"
+		}
+
+		if (!updates.isEmpty()) {
+			updates.each { logger.lifecycle('Update available for {}: {}', "${mcVersion}-neoforge", it) }
+		} else if (failures.isEmpty()) {
+			logger.lifecycle('All dependency versions for node {} are up to date.', "${mcVersion}-neoforge")
+		}
+		failures.each { logger.warn('Could not check dependency updates: {}', it) }
+	}
+}

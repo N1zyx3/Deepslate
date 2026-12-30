@@ -4,16 +4,16 @@ This document describes how to add, disable, and remove Minecraft versions and l
 
 ## 1. Model
 
-A node is a single **Minecraft × loader** pair, for example `26.3-fabric` or `26.3-neoforge`.
+A node is a single **Minecraft × loader** pair, for example `26.4.1-fabric` or `26.4.1-neoforge`.
 
 - `settings.gradle` contains the matrix of supported pairs and creates Stonecutter nodes from it.
 - Each loader has its own build script, `build-<loader>.gradle`. Stonecutter assigns it to that loader's nodes.
 - `gradle/node-common.gradle` contains conventions shared by all loaders: Java, sources, placeholder expansion, publishing, artifact collection, test assets, and `validateNode`.
 - `stonecutter.properties.toml` stores mod metadata, loader versions, and dependency versions.
-- `gradle.properties` stores only Gradle options, `java.version`, and build plugin versions (`loom_version`, `publish_plugin_version`).
+- `gradle.properties` stores only Gradle options, `java.version`, and build plugin versions (`loom_version`, `publish_plugin_version`, `neoforge_toolchain_version`).
 - `stonecutter.gradle` stores the active node for the IDE and shared sources.
 
-Currently only `fabric` is enabled. `neoforge` and `forge` are already listed in the matrix with empty version lists: these are disabled loaders.
+Currently `fabric` and `neoforge` are enabled for `26.4.1`. `forge` is listed in the matrix with an empty version list: it is a disabled loader.
 
 ### Directories
 
