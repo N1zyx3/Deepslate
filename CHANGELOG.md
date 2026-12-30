@@ -6,8 +6,12 @@ All notable changes to Deepslate are documented in this file.
 
 ### Added
 
-- Per-version publish workflow generator (`generatePublishWorkflows`).
-- `buildAndCollect+All` / `buildAndCollect+<version>` tasks that build nodes and collect jars into root `build/libs/`.
+- Node matrix (`<minecraftVersion>-<loader>`) in `settings.gradle`, with per-loader build scripts and shared conventions in `gradle/node-common.gradle`.
+- Structured project and dependency catalog in `stonecutter.properties.toml`; supported matrix and loader operations are documented in `docs/infrastructure-guide.md`.
+- Loader-neutral `Platform` service and Fabric adapter in `src/loader/fabric`; shared code no longer imports Fabric APIs.
+- Node-aware CI matrix, publishing tasks, IDE generation, dependency checks and test-asset download.
+- `validateMatrix` and `printMatrix` tasks, including orphan TOML table and shared-source boundary checks.
+- `buildAndCollect+All` / `buildAndCollect+<node>` tasks that build nodes and collect jars into root `build/libs/`.
 - Issue templates (bug report with `latest.log` request, feature request) and a pull request template.
 - Dependency update report task (`checkDependencyUpdates`) for Fabric Maven and Modrinth.
 - Generated IDE metadata: `versions/active.txt` and IDEA Gradle run configurations (`generateIdeFiles`).
@@ -17,6 +21,17 @@ All notable changes to Deepslate are documented in this file.
 - MixinExtras compile-time dependency.
 - Debug-aware `DeepslateLogger` helpers and platform-independent `CommonEntrypoint` / `ClientEntrypoint`.
 - Config helpers (`reload`, `save`, `isEnabled`, `isDebugLogging`).
+
+### Changed
+
+- Node-scoped commands now include the loader, for example `:26.3-fabric:build`, `publish+26.3-fabric` and `buildAndCollect+26.3-fabric`; jars are named `deepslate-<version>+<mc>-<loader>.jar`.
+- Removed generated per-version publish workflows; `publish_all.yml` and `publish_specific.yml` are now node-agnostic.
+- `gradle.properties` now stores only Gradle options, `java.version` and plugin versions.
+
+### Removed
+
+- The per-version publish workflow generator (`generatePublishWorkflows`).
+- Generated per-version publish workflows (`publish_26.*.yml`).
 
 ## [1.0.0] - 2026-12-22
 
