@@ -57,7 +57,7 @@
 ./gradlew checkDependencyUpdates             # проверить обновления зависимостей всех узлов
 ./gradlew :26.3-fabric:checkDependencyUpdates
 ./gradlew downloadTestAssets                 # скачать test_assets для всех узлов
-./gradlew generateIdeFiles                   # active.txt и IDEA run-конфигурации
+./gradlew generateIdeFiles                   # IDEA run-конфигурации
 ./gradlew generatePersonalProperties         # создать personal.properties, если его нет
 ```
 

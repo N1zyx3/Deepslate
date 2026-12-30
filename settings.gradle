@@ -215,8 +215,7 @@ gradle.rootProject { root ->
 		dependsOn nodes.collect { node -> ":${node}:downloadTestAssets" }
 	}
 
-	// Generates versions/active.txt and loader-agnostic IDEA run configurations.
-	def activeFile = new File(rootDir, 'versions/active.txt')
+	// Generates loader-agnostic IDEA run configurations.
 	def ideaRunsDir = new File(rootDir, '.idea/runConfigurations')
 	def ideaRunFiles = []
 	nodes.each { node ->
@@ -230,17 +229,10 @@ gradle.rootProject { root ->
 	}
 	root.tasks.register('generateIdeFiles') {
 		group = 'ide'
-		description = 'Generates versions/active.txt and IDEA run configurations for all nodes.'
-		inputs.file(new File(rootDir, 'stonecutter.gradle'))
+		description = 'Generates IDEA run configurations for all nodes.'
 		inputs.file(new File(rootDir, 'settings.gradle'))
-		outputs.file(activeFile)
 		outputs.files(ideaRunFiles.collect { it[0] })
 		doLast {
-			def stonecutterText = new File(rootDir, 'stonecutter.gradle').getText('UTF-8')
-			def activeMatch = stonecutterText =~ /(?m)^\s*stonecutter\.active\s+'([^']+)'/
-			def activeNode = activeMatch.find() ? activeMatch.group(1) : nodes.first()
-			activeFile.parentFile.mkdirs()
-			activeFile.setText("${activeNode}\n", 'UTF-8')
 			ideaRunsDir.mkdirs()
 			def expectedNames = ideaRunFiles.collect { it[0].name } as Set
 			(ideaRunsDir.listFiles() ?: []).each { file ->
@@ -280,7 +272,7 @@ gradle.rootProject { root ->
 </component>
 """, 'UTF-8')
 			}
-			logger.lifecycle('Active node {}; generated {} IDEA run configurations', activeNode, ideaRunFiles.size())
+			logger.lifecycle('Generated {} IDEA run configurations', ideaRunFiles.size())
 		}
 	}
 

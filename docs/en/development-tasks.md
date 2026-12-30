@@ -32,8 +32,7 @@ Jars are named `deepslate-<modVersion>+<mcVersion>-<loader>.jar`.
 ./gradlew generateIdeFiles
 ```
 
-Writes `versions/active.txt` from `stonecutter.gradle` and local
-`.idea/runConfigurations/*.xml` Gradle run configurations for client and server of every node.
+Generates local `.idea/runConfigurations/*.xml` Gradle run configurations for client and server of every node.
 Stale generated run configurations are removed.
 
 ## Personal run settings

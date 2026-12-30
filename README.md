@@ -46,7 +46,7 @@ CI builds every node from the matrix automatically; adding or removing a node do
 
 ### Development helpers
 
-- `./gradlew generateIdeFiles` updates `versions/active.txt` and IDEA run configurations for every node.
+- `./gradlew generateIdeFiles` updates IDEA run configurations for every node.
 - `./gradlew generatePersonalProperties` creates the gitignored `personal.properties` template used by `runClient` for player name, UUID, quick-play world, alt accounts and hot swap.
 - `./gradlew downloadTestAssets` downloads Modrinth entries listed in `test_assets` (slugs or `slug@version`) for each node, using its loader and game version.
 - `./gradlew checkDependencyUpdates` reports newer dependencies for every node without editing TOML.

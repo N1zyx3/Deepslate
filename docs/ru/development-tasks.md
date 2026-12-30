@@ -32,8 +32,7 @@ Jar-файлы называются `deepslate-<modVersion>+<mcVersion>-<loader>
 ./gradlew generateIdeFiles
 ```
 
-Записывает `versions/active.txt` из `stonecutter.gradle` и локальные
-`.idea/runConfigurations/*.xml` Gradle-конфигурации запуска клиента и сервера каждого узла.
+Генерирует локальные `.idea/runConfigurations/*.xml` Gradle-конфигурации запуска клиента и сервера каждого узла.
 Устаревшие сгенерированные конфигурации запуска удаляются.
 
 ## Личные настройки запуска

@@ -14,7 +14,7 @@ All notable changes to Deepslate are documented in this file.
 - `buildAndCollect+All` / `buildAndCollect+<node>` tasks that build nodes and collect jars into root `build/libs/`.
 - Issue templates (bug report with `latest.log` request, feature request) and a pull request template.
 - Dependency update report task (`checkDependencyUpdates`) for Fabric Maven and Modrinth.
-- Generated IDE metadata: `versions/active.txt` and IDEA Gradle run configurations (`generateIdeFiles`).
+- Generated IDE metadata: IDEA Gradle run configurations (`generateIdeFiles`).
 - Gitignored `personal.properties` generation and `runClient` wiring (`generatePersonalProperties`).
 - Modrinth test-asset download task (`downloadTestAssets`) driven by `test_assets`.
 - Access widener placeholder (`deepslate.accesswidener`) and access transformer placeholder.

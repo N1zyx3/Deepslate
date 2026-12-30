@@ -57,7 +57,7 @@ Currently `fabric` and `neoforge` are enabled for `26.4.1`. `forge` is listed in
 ./gradlew checkDependencyUpdates             # check dependency updates for all nodes
 ./gradlew :26.3-fabric:checkDependencyUpdates
 ./gradlew downloadTestAssets                 # download test_assets for all nodes
-./gradlew generateIdeFiles                   # active.txt and IDEA run configurations
+./gradlew generateIdeFiles                   # IDEA run configurations
 ./gradlew generatePersonalProperties         # create personal.properties if missing
 ```
 
