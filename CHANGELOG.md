@@ -7,7 +7,7 @@ All notable changes to Deepslate are documented in this file.
 ### Added
 
 - Node matrix (`<minecraftVersion>-<loader>`) in `settings.gradle`, with per-loader build scripts and shared conventions in `gradle/node-common.gradle`.
-- Structured project and dependency catalog in `stonecutter.properties.toml`; supported matrix and loader operations are documented in `docs/infrastructure-guide.md`.
+- Structured project and dependency catalog in `stonecutter.properties.toml`; supported matrix and loader operations are documented in `docs/en/infrastructure-guide.md` and `docs/ru/infrastructure-guide.md`.
 - Loader-neutral `Platform` service and Fabric adapter in `src/loader/fabric`; shared code no longer imports Fabric APIs.
 - Node-aware CI matrix, publishing tasks, IDE generation, dependency checks and test-asset download.
 - `validateMatrix` and `printMatrix` tasks, including orphan TOML table and shared-source boundary checks.

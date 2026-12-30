@@ -215,7 +215,7 @@ Build-скрипты, CI, задачи публикации и IDE-конфиг�
    minecraft_range = ">=26.3 <26.4"
    ```
 
-   Ключи `requires`, `optional`, `incompatible`, `embedded` читаются из-loader секции и используются при публикации.
+   Ключи `requires`, `optional`, `incompatible`, `embedded` читаются из секции загрузчика и используются при публикации.
 
 5. **Проверка.**
 

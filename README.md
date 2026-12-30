@@ -25,7 +25,7 @@ Deepslate stores its config in `config/deepslate.json5`. Open it in-game from th
 | `26.3-fabric` | 26.3 | Fabric |
 | `26.4.1-fabric` | 26.4.1 | Fabric |
 
-The supported matrix lives in `settings.gradle`, and all metadata/version values live in `stonecutter.properties.toml`. Adding or removing a Minecraft version or a loader is described in [`docs/infrastructure-guide.md`](docs/infrastructure-guide.md).
+The supported matrix lives in `settings.gradle`, and all metadata/version values live in `stonecutter.properties.toml`. Adding or removing a Minecraft version or a loader is described in [`docs/en/infrastructure-guide.md`](docs/en/infrastructure-guide.md) (also available in [Russian](docs/ru/infrastructure-guide.md)).
 
 ## Build
 
@@ -70,8 +70,8 @@ Real publishing requires the `MODRINTH_API_KEY` and `CURSEFORGE_API_KEY` environ
 
 ## Further documentation
 
-- [`docs/infrastructure-guide.md`](docs/infrastructure-guide.md) — how to add/remove Minecraft versions and loaders, source rules, TOML fields, troubleshooting.
-- [`docs/development-tasks.md`](docs/development-tasks.md) — local development helpers.
+- English: [`docs/en/infrastructure-guide.md`](docs/en/infrastructure-guide.md) — how to add/remove Minecraft versions and loaders, source rules, TOML fields, troubleshooting; [`docs/en/development-tasks.md`](docs/en/development-tasks.md) — local development helpers.
+- Russian: [`docs/ru/infrastructure-guide.md`](docs/ru/infrastructure-guide.md) — добавление и удаление версий Minecraft и загрузчиков, правила исходников, поля TOML, диагностика; [`docs/ru/development-tasks.md`](docs/ru/development-tasks.md) — локальные помощники разработки.
 
 ## License
 
