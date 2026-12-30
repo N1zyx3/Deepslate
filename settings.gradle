@@ -4,6 +4,10 @@ pluginManagement {
 			name = 'Fabric'
 			url = 'https://maven.fabricmc.net/'
 		}
+		maven {
+			name = 'NeoForged'
+			url = 'https://maven.neoforged.net/releases'
+		}
 		mavenCentral()
 		gradlePluginPortal()
 	}
@@ -13,7 +17,26 @@ plugins {
 	id 'dev.kikugie.stonecutter' version '0.10'
 }
 
-def minecraftVersions = ['26.1.2', '26.2', '26.3', '26.4.1']
+// ---------------------------------------------------------------------------
+// Supported matrix: the only place where a loader or Minecraft version is
+// enabled or disabled. Add a version to a loader list to create its nodes,
+// remove it to delete them. An empty list disables the loader without deleting
+// its build script or sources.
+// ---------------------------------------------------------------------------
+def supported = [
+		fabric: ['26.1.2', '26.2', '26.3', '26.4.1'],
+		neoforge: [],
+		forge: [],
+]
+
+def loaders = supported.findAll { loader, versions -> !versions.isEmpty() }.keySet().toList()
+def nodes = []
+supported.each { loader, versions ->
+	versions.each { version -> nodes << "${version}-${loader}".toString() }
+}
+if (nodes.isEmpty()) {
+	throw new GradleException('The supported matrix in settings.gradle has no (Minecraft, loader) nodes')
+}
 
 stonecutter {
 	// Stonecutter defaults to Kotlin DSL; this project uses Groovy.
@@ -21,39 +44,151 @@ stonecutter {
 	centralScript = 'build.gradle'
 
 	create(getRootProject()) {
-		versions '26.1.2', '26.2', '26.3', '26.4.1'
-		vcsVersion = '26.3'
+		vcsVersion = nodes.contains('26.3-fabric') ? '26.3-fabric' : nodes.first()
+		supported.each { loader, versionList ->
+			if (versionList.isEmpty()) {
+				return
+			}
+			def projectVersions = [:]
+			versionList.each { version ->
+				projectVersions["${version}-${loader}".toString()] = version
+			}
+			versions(projectVersions).buildscript("build-${loader}.gradle")
+		}
 	}
 }
 
-// Aggregate build/publish tasks live on the root project because the central script
-// is only applied to the version subprojects.
+// Aggregate and maintenance tasks live on the root project because the central
+// script is only applied to version nodes.
 gradle.rootProject { root ->
 	def rootDir = root.layout.projectDirectory.asFile
+	root.ext.deepslateNodes = nodes
+	root.ext.deepslateLoaders = loaders
+	root.ext.deepslateSupported = supported
+
+	root.tasks.register('printMatrix') {
+		group = 'help'
+		description = 'Prints the supported (Minecraft, loader) node matrix as JSON.'
+		doLast {
+			println groovy.json.JsonOutput.toJson(nodes)
+		}
+	}
+
+	root.tasks.register('validateMatrix') {
+		group = 'verification'
+		description = 'Validates the node matrix, active node, loader files and property tables.'
+		dependsOn nodes.collect { node -> ":${node}:validateNode" }
+		doLast {
+			def stonecutterText = new File(rootDir, 'stonecutter.gradle').getText('UTF-8')
+			def activeMatch = stonecutterText =~ /(?m)^\s*stonecutter\.active\s+'([^']+)'/
+			def activeNode = activeMatch.find() ? activeMatch.group(1) : null
+			if (activeNode == null) {
+				throw new GradleException("No stonecutter.active declaration found in stonecutter.gradle")
+			}
+			if (!nodes.contains(activeNode)) {
+				throw new GradleException("Active node '${activeNode}' is not in the supported matrix: ${nodes.join(', ')}")
+			}
+
+			nodes.each { node ->
+				def loader = node.substring(node.lastIndexOf('-') + 1)
+				def buildScript = new File(rootDir, "build-${loader}.gradle")
+				if (!buildScript.isFile()) {
+					throw new GradleException("Missing build script for node '${node}': ${buildScript.name}")
+				}
+				def loaderSources = new File(rootDir, "src/loader/${loader}")
+				if (!loaderSources.isDirectory()) {
+					throw new GradleException("Missing loader sources for node '${node}': src/loader/${loader}")
+				}
+			}
+
+			def propertiesFile = new File(rootDir, 'stonecutter.properties.toml')
+			def headerPattern = ~/^\s*\[([A-Za-z0-9_-]+)(?:\.(?:"([^"]+)"|'([^']+)'))?\]\s*(?:#.*)?$/
+			def orphans = []
+			propertiesFile.readLines('UTF-8').eachWithIndex { line, index ->
+				def matcher = headerPattern.matcher(line)
+				if (!matcher.matches()) {
+					return
+				}
+				def loader = matcher.group(1)
+				def version = matcher.group(2) ?: matcher.group(3)
+				if (!supported.containsKey(loader)) {
+					orphans << "unknown loader table [${loader}] at line ${index + 1}"
+				} else if (version != null
+						&& !supported[loader].isEmpty()
+						&& !nodes.contains("${version}-${loader}".toString())) {
+					orphans << "table for node '${version}-${loader}' is not in the matrix at line ${index + 1}"
+				}
+			}
+			if (!orphans.isEmpty()) {
+				throw new GradleException("Orphaned tables in stonecutter.properties.toml:\n - ${orphans.join('\n - ')}")
+			}
+
+			// Shared sources are loader-neutral. Only src/loader/<loader> may import loader APIs.
+			def loaderImport = ~/^\s*import\s+(?:static\s+)?(net\.fabricmc|net\.neoforged|net\.minecraftforge)\./
+			def clientImport = ~/^\s*import\s+(?:static\s+)?net\.n1zy\.client\./
+			def violations = []
+			def scanSources = { File directory, boolean isMain ->
+				if (!directory.isDirectory()) {
+					return
+				}
+				directory.eachFileRecurse { file ->
+					if (!file.isFile() || !file.name.endsWith('.java')) {
+						return
+					}
+					file.readLines('UTF-8').eachWithIndex { line, index ->
+						if (loaderImport.matcher(line).find()) {
+							violations << "${rootDir.toPath().relativize(file.toPath())}:${index + 1}: loader API import in shared source"
+						}
+						if (isMain && clientImport.matcher(line).find()) {
+							violations << "${rootDir.toPath().relativize(file.toPath())}:${index + 1}: client import in shared server/common source"
+						}
+					}
+				}
+			}
+			scanSources(new File(rootDir, 'src/main/java'), true)
+			scanSources(new File(rootDir, 'src/client/java'), false)
+			if (!violations.isEmpty()) {
+				throw new GradleException("Shared source boundary violations:\n - ${violations.join('\n - ')}")
+			}
+			logger.lifecycle('Validated matrix with {} nodes: {}', nodes.size(), nodes.join(', '))
+		}
+	}
+
+	root.tasks.register('build') {
+		group = 'build'
+		description = 'Builds every node in the supported matrix.'
+		dependsOn nodes.collect { node -> ":${node}:build" }
+	}
+
+	root.tasks.register('check') {
+		group = 'verification'
+		description = 'Runs node checks and validates the matrix.'
+		dependsOn 'validateMatrix'
+	}
 
 	root.tasks.register('publish+All') {
 		group = 'publishing'
-		description = 'Builds and publishes every Minecraft version from settings.gradle.'
-		dependsOn minecraftVersions.collectMany { version -> [":${version}:build", ":${version}:publishMods"] }
+		description = 'Builds and publishes every node from settings.gradle.'
+		dependsOn nodes.collectMany { node -> [":${node}:build", ":${node}:publishMods"] }
 	}
-	minecraftVersions.each { version ->
-		root.tasks.register("publish+${version}") {
+	nodes.each { node ->
+		root.tasks.register("publish+${node}") {
 			group = 'publishing'
-			description = "Builds and publishes Minecraft ${version}."
-			dependsOn ":${version}:build", ":${version}:publishMods"
+			description = "Builds and publishes node ${node}."
+			dependsOn ":${node}:build", ":${node}:publishMods"
 		}
 	}
 	root.tasks.register('publishTest') {
 		group = 'publishing'
-		description = 'Dry-runs publishing for every Minecraft version without uploading.'
-		dependsOn minecraftVersions.collect { version -> ":${version}:publishTest" }
+		description = 'Dry-runs publishing for every node without uploading.'
+		dependsOn nodes.collect { node -> ":${node}:publishTest" }
 	}
 
 	// Build every node and collect all jars into root build/libs.
 	root.tasks.register('buildAndCollect+All') {
 		group = 'build'
-		description = 'Builds every Minecraft version and collects artifacts into root build/libs.'
-		dependsOn minecraftVersions.collect { version -> ":${version}:buildAndCollect" }
+		description = 'Builds every node and collects artifacts into root build/libs.'
+		dependsOn nodes.collect { node -> ":${node}:buildAndCollect" }
 		doLast {
 			def libsDir = new File(rootDir, 'build/libs')
 			def jars = libsDir.isDirectory()
@@ -62,107 +197,32 @@ gradle.rootProject { root ->
 			jars.each { artifact -> logger.lifecycle('Collected: {}', artifact.name) }
 		}
 	}
-	minecraftVersions.each { version ->
-		root.tasks.register("buildAndCollect+${version}") {
+	nodes.each { node ->
+		root.tasks.register("buildAndCollect+${node}") {
 			group = 'build'
-			description = "Builds Minecraft ${version} and collects its jar into root build/libs."
-			dependsOn ":${version}:buildAndCollect"
+			description = "Builds node ${node} and collects its jar into root build/libs."
+			dependsOn ":${node}:buildAndCollect"
 		}
 	}
 	root.tasks.register('checkDependencyUpdates') {
 		group = 'verification'
-		description = 'Checks deps.* against Fabric Maven and Modrinth for every Minecraft version.'
-		dependsOn minecraftVersions.collect { version -> ":${version}:checkDependencyUpdates" }
+		description = 'Checks dependencies for every node without changing files.'
+		dependsOn nodes.collect { node -> ":${node}:checkDependencyUpdates" }
 	}
 	root.tasks.register('downloadTestAssets') {
 		group = 'development'
-		description = 'Downloads test_assets from Modrinth for every Minecraft version.'
-		dependsOn minecraftVersions.collect { version -> ":${version}:downloadTestAssets" }
+		description = 'Downloads test_assets from Modrinth for every node.'
+		dependsOn nodes.collect { node -> ":${node}:downloadTestAssets" }
 	}
 
-	// Generates a manual dispatch workflow for every Minecraft version in settings.gradle.
-	def workflowDir = new File(rootDir, '.github/workflows')
-	def workflowFiles = minecraftVersions.collect { version -> new File(workflowDir, "publish_${version}.yml") }
-	root.tasks.register('generatePublishWorkflows') {
-		group = 'publishing'
-		description = 'Generates .github/workflows/publish_<version>.yml for every Minecraft version.'
-		inputs.file(new File(rootDir, 'settings.gradle'))
-		inputs.file(new File(rootDir, 'stonecutter.gradle'))
-		outputs.files(workflowFiles)
-		doLast {
-			def template = '''name: publish___VERSION__
-on:
-  workflow_dispatch:
-    inputs:
-      loader:
-        description: Mod loader (only fabric is supported)
-        required: true
-        default: fabric
-        type: choice
-        options:
-          - fabric
-      dry_run:
-        description: Validate metadata and stage artifacts without uploading
-        required: true
-        default: false
-        type: boolean
-
-jobs:
-  publish:
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: checkout repository
-        uses: actions/checkout@v6
-      - name: validate gradle wrapper
-        uses: gradle/actions/wrapper-validation@v6
-      - name: setup jdk
-        uses: actions/setup-java@v5
-        with:
-          java-version: '25'
-          distribution: 'microsoft'
-      - name: setup gradle
-        uses: gradle/actions/setup-gradle@v6
-      - name: make gradle wrapper executable
-        run: chmod +x ./gradlew
-      - name: publish __VERSION__
-        env:
-          TARGET_LOADER: ${{ inputs.loader }}
-          DRY_RUN: ${{ inputs.dry_run }}
-          MODRINTH_API_KEY: ${{ secrets.MODRINTH_API_KEY }}
-          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
-        run: |
-          if [ "${TARGET_LOADER}" != "fabric" ]; then
-            echo "Unsupported loader: ${TARGET_LOADER}" >&2
-            exit 1
-          fi
-          if [ "${DRY_RUN}" = "true" ]; then
-            ./gradlew "publish+__VERSION__" -Ptest_publish=true --no-parallel
-          else
-            ./gradlew "publish+__VERSION__" --no-parallel
-          fi
-'''
-			workflowDir.mkdirs()
-			workflowFiles.eachWithIndex { file, index ->
-				file.setText(template.replace('__VERSION__', minecraftVersions[index]), 'UTF-8')
-			}
-			logger.lifecycle('Generated {} publish workflows in {}', workflowFiles.size(), workflowDir)
-		}
-	}
-
-	// Generates versions/active.txt and local IDEA Gradle run configurations.
+	// Generates versions/active.txt and loader-agnostic IDEA run configurations.
 	def activeFile = new File(rootDir, 'versions/active.txt')
-	def stonecutterText = new File(rootDir, 'stonecutter.gradle').getText('UTF-8')
-	def activeMatch = stonecutterText =~ /(?m)^\s*stonecutter\.active\s+'([^']+)'/
-	def activeVersion = activeMatch.find() ? activeMatch.group(1) : minecraftVersions.last()
 	def ideaRunsDir = new File(rootDir, '.idea/runConfigurations')
 	def ideaRunFiles = []
-	minecraftVersions.each { version ->
+	nodes.each { node ->
 		[
-			["Deepslate ${version} Client", ":${version}:runClient"],
-			["Deepslate ${version} Server", ":${version}:runServer"],
-			["Deepslate ${version} Datagen", ":${version}:runDatagen"],
+				["Deepslate ${node} Client", ":${node}:runClient"],
+				["Deepslate ${node} Server", ":${node}:runServer"],
 		].each { entry ->
 			def safeName = entry[0].replaceAll(/[^A-Za-z0-9._-]/, '_')
 			ideaRunFiles << [new File(ideaRunsDir, "${safeName}.xml"), entry[0], entry[1]]
@@ -170,15 +230,26 @@ jobs:
 	}
 	root.tasks.register('generateIdeFiles') {
 		group = 'ide'
-		description = 'Generates versions/active.txt and IDEA run configurations for all Minecraft versions.'
+		description = 'Generates versions/active.txt and IDEA run configurations for all nodes.'
 		inputs.file(new File(rootDir, 'stonecutter.gradle'))
 		inputs.file(new File(rootDir, 'settings.gradle'))
 		outputs.file(activeFile)
 		outputs.files(ideaRunFiles.collect { it[0] })
 		doLast {
+			def stonecutterText = new File(rootDir, 'stonecutter.gradle').getText('UTF-8')
+			def activeMatch = stonecutterText =~ /(?m)^\s*stonecutter\.active\s+'([^']+)'/
+			def activeNode = activeMatch.find() ? activeMatch.group(1) : nodes.first()
 			activeFile.parentFile.mkdirs()
-			activeFile.setText("${activeVersion}\n", 'UTF-8')
+			activeFile.setText("${activeNode}\n", 'UTF-8')
 			ideaRunsDir.mkdirs()
+			def expectedNames = ideaRunFiles.collect { it[0].name } as Set
+			(ideaRunsDir.listFiles() ?: []).each { file ->
+				if (file.isFile()
+						&& file.name ==~ /Deepslate_.*_(Client|Server|Datagen)\.xml/
+						&& !expectedNames.contains(file.name)) {
+					file.delete()
+				}
+			}
 			ideaRunFiles.each { entry ->
 				def file = entry[0]
 				def name = entry[1]
@@ -209,7 +280,7 @@ jobs:
 </component>
 """, 'UTF-8')
 			}
-			logger.lifecycle('Active Stonecutter version {}; generated {} IDEA run configurations', activeVersion, ideaRunFiles.size())
+			logger.lifecycle('Active node {}; generated {} IDEA run configurations', activeNode, ideaRunFiles.size())
 		}
 	}
 
@@ -225,7 +296,7 @@ jobs:
 				return
 			}
 			personalFile.setText('''# Personal development settings for runClient (gitignored).
-# Consumed by build.gradle.
+# Consumed by the common node build logic.
 player.name=Dev
 player.uuid=
 quick_play.world=

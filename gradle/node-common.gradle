@@ -1,0 +1,350 @@
+// Shared conventions for every loader node.
+//
+// A per-loader build script applies its own toolchain plugin, reads loader
+// specific dependencies from Stonecutter structured properties, fills
+// ext.loaderId, ext.modLoaders, ext.loaderExpansion and ext.requiredNodeKeys,
+// and then applies this script.
+
+def node = sc.current.project
+def loader = ext.loaderId.toString()
+def mcVersion = sc.current.version
+sc.properties.tags(mcVersion, loader)
+
+def prop = { String key ->
+	def value = sc.properties.getOrNull(key)
+	if (value == null || value.toString().trim().isEmpty()) {
+		throw new GradleException("Missing property '${key}' for node '${node}' in stonecutter.properties.toml")
+	}
+	value.toString()
+}
+def optionalProp = { String key ->
+	def value = sc.properties.getOrNull(key)
+	value == null ? '' : value.toString()
+}
+def parseCsv = { String value ->
+	value == null ? [] : value.split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+}
+
+project.ext.nodeId = node
+project.ext.mcVersion = mcVersion
+project.ext.loaderId = loader
+
+def modId = prop('mod.id')
+def modVersion = prop('mod.version')
+def modName = prop('mod.name')
+def modHomepage = prop('mod.homepage')
+def javaVersion = findProperty('java.version') as int
+
+group = prop('group')
+version = "${modVersion}+${mcVersion}-${loader}"
+base.archivesName = modId
+
+// Validate every key the loader needs. Failing during configuration gives a
+// direct message before any task starts.
+(['mod.id', 'mod.version', 'mod.name', 'mod.modrinth_id', 'mod.curseforge_id',
+  'mod.version_type', 'mod.homepage', 'group'] + ((ext.requiredNodeKeys ?: []) as List)).each { key ->
+	prop(key)
+}
+
+repositories {
+	mavenCentral()
+}
+
+// Two source sets per node:
+//   main       - loader-neutral common code (src/main);
+//   nodeSources - shared client code (src/client) plus the selected loader adapter
+//                 (src/loader/<loader>).
+// Both are regular Gradle source sets, so Stonecutter preprocesses them and
+// applies Minecraft-version conditions. Loader selection stays structural.
+sourceSets {
+	nodeSources {
+		// Project-relative paths (versions/<node>/src/...) are required for
+		// Stonecutter to map them to the shared root src/ directories. Absolute
+		// rootProject paths are ignored by its source-root detection.
+		java.srcDir(layout.projectDirectory.dir('src/client/java'))
+		java.srcDir(layout.projectDirectory.dir("src/loader/${loader}/java"))
+		resources.srcDir(layout.projectDirectory.dir('src/client/resources'))
+		resources.srcDir(layout.projectDirectory.dir("src/loader/${loader}/resources"))
+	}
+}
+sourceSets.nodeSources.compileClasspath += sourceSets.main.compileClasspath
+sourceSets.nodeSources.compileClasspath += sourceSets.main.output
+sourceSets.nodeSources.runtimeClasspath += sourceSets.main.runtimeClasspath
+sourceSets.main.runtimeClasspath += sourceSets.nodeSources.output
+
+// Resource placeholders are collected from node metadata plus loader values.
+def expansion = [:]
+['id', 'version', 'name', 'description', 'authors', 'license', 'homepage', 'sources', 'icon'].each { key ->
+	def value = sc.properties.getOrNull("mod.${key}")
+	if (value != null) {
+		expansion["mod_${key}"] = value.toString()
+	}
+}
+expansion['version'] = project.version.toString()
+expansion['java_version'] = javaVersion.toString()
+expansion.putAll((ext.loaderExpansion ?: [:]) as Map)
+project.ext.expandProperties = expansion
+
+tasks.matching {
+	it.name == 'processResources' || it.name == 'processNodeSourcesResources' || it.name == 'processClientResources'
+}.configureEach { processTask ->
+	processTask.inputs.properties(expansion)
+	processTask.filesMatching([
+			'fabric.mod.json',
+			'**/*.mods.toml',
+			'**/*mixins*.json',
+			'pack.mcmeta',
+			'assets/*/lang/*.json',
+	]) {
+		expand(expansion)
+	}
+}
+
+def loaderSourceDir = rootProject.file("src/loader/${loader}")
+tasks.register('validateNode') {
+	group = 'verification'
+	description = "Validates files and required properties for node ${node}."
+	doLast {
+		if (!loaderSourceDir.isDirectory()) {
+			throw new GradleException("Missing loader source directory: ${loaderSourceDir}")
+		}
+		if (!new File(loaderSourceDir, 'java').isDirectory()) {
+			throw new GradleException("Missing Java sources for loader '${loader}': ${loaderSourceDir}/java")
+		}
+	}
+}
+tasks.named('check') {
+	dependsOn 'validateNode'
+}
+
+// Publishing to Modrinth and CurseForge.
+def versionTypeRaw = prop('mod.version_type').trim().toUpperCase(Locale.ROOT)
+def versionType = versionTypeRaw == 'RELEASE' ? 'STABLE' : versionTypeRaw
+if (!(versionType in ['STABLE', 'BETA', 'ALPHA'])) {
+	throw new GradleException("Invalid mod.version_type '${prop('mod.version_type')}': use release, beta or alpha")
+}
+
+// Relations live in the loader-wide TOML section, e.g. [fabric].
+def requiredDeps = parseCsv(optionalProp('requires'))
+def optionalDeps = parseCsv(optionalProp('optional'))
+def incompatibleDeps = parseCsv(optionalProp('incompatible'))
+def embeddedDeps = parseCsv(optionalProp('embedded'))
+def nodeLoaders = ((project.ext.modLoaders ?: [loader]) as List).collect { it.toString() }
+
+def dryRunByTask = gradle.startParameter.taskNames.any { name ->
+	name == 'publishTest' || name.endsWith(':publishTest')
+}
+def dryRunByProperty = providers.gradleProperty('test_publish').map { value ->
+	def trimmed = value.trim()
+	trimmed.isEmpty() || trimmed.equalsIgnoreCase('true')
+}.orElse(false)
+def dryRunProvider = dryRunByTask ? providers.provider { true } : dryRunByProperty
+
+def changelogProvider = providers.fileContents(rootProject.layout.projectDirectory.file('CHANGELOG.md')).asText.map { text ->
+	def dependenciesLine = requiredDeps.isEmpty() ? 'none' : requiredDeps.join(', ')
+	def optionalLine = optionalDeps.isEmpty() ? 'none' : optionalDeps.join(', ')
+	"${text.trim()}\n\n---\n\n**Minecraft:** `${mcVersion}`\n\n**Loader:** `${loader}`\n\n**Required dependencies:** ${dependenciesLine}\n\n**Optional dependencies:** ${optionalLine}".toString()
+}
+
+publishMods {
+	file = jar.archiveFile
+	changelog = changelogProvider
+	version = project.version.toString()
+	displayName = "${modName} ${modVersion} for Minecraft ${mcVersion} (${loader})"
+	type = versionType
+	modLoaders.addAll(nodeLoaders)
+	dryRun = dryRunProvider
+
+	modrinth {
+		projectId = prop('mod.modrinth_id')
+		accessToken = providers.environmentVariable('MODRINTH_API_KEY')
+		minecraftVersions.add(mcVersion)
+		requiredDeps.each { requires(it) }
+		optionalDeps.each { optional(it) }
+		incompatibleDeps.each { incompatible(it) }
+		embeddedDeps.each { embeds(it) }
+	}
+
+	curseforge {
+		projectId = prop('mod.curseforge_id')
+		accessToken = providers.environmentVariable('CURSEFORGE_API_KEY')
+		minecraftVersions.add(mcVersion)
+		client = true
+		server = true
+		javaVersions.add(JavaVersion.toVersion(javaVersion))
+		requiredDeps.each { requires(it) }
+		optionalDeps.each { optional(it) }
+		incompatibleDeps.each { incompatible(it) }
+		embeddedDeps.each { embeds(it) }
+	}
+}
+
+tasks.named('publishMods') {
+	dependsOn 'build'
+	// When publishing several nodes, finish every build before uploading anything.
+	((rootProject.ext.deepslateNodes ?: []) as List).findAll { it != node }.each { other ->
+		mustRunAfter ":${other}:build"
+	}
+}
+
+tasks.register('publishTest') {
+	group = 'publishing'
+	description = 'Dry-runs publishing without uploading.'
+	dependsOn tasks.named('publishMods')
+}
+
+// Builds this node and collects its jar in the root build/libs directory.
+tasks.register('buildAndCollect', Copy) {
+	group = 'build'
+	description = "Builds node ${node} and copies its jar into root build/libs."
+	dependsOn 'build'
+	from tasks.named('jar').flatMap { it.archiveFile }
+	into rootProject.layout.buildDirectory.dir('libs')
+}
+
+// Personal, gitignored settings for local runClient launches.
+def personalFile = rootProject.file('personal.properties')
+def personalProps = new Properties()
+if (personalFile.isFile()) {
+	personalFile.withReader('UTF-8') { reader -> personalProps.load(reader) }
+}
+def personalValue = { String key -> (personalProps.getProperty(key) ?: '').trim() }
+
+tasks.matching { it.name == 'runClient' }.configureEach { task ->
+	if (task instanceof org.gradle.api.tasks.JavaExec) {
+		personalValue('player.name').with { value ->
+			if (!value.isEmpty()) {
+				task.systemProperty 'deepslate.dev.player', value
+			}
+		}
+		personalValue('player.uuid').with { value ->
+			if (!value.isEmpty()) {
+				task.systemProperty 'deepslate.dev.uuid', value
+			}
+		}
+		personalValue('alt_accounts').with { value ->
+			if (!value.isEmpty()) {
+				task.systemProperty 'deepslate.dev.alt_accounts', value
+			}
+		}
+		personalValue('hot_swap').with { value ->
+			if (!value.isEmpty()) {
+				task.systemProperty 'deepslate.dev.hot_swap', value
+			}
+		}
+		personalValue('quick_play.world').with { world ->
+			if (!world.isEmpty()) {
+				task.programArgs '--quickPlaySingleplayer', world
+			}
+		}
+	}
+}
+
+def modrinthUserAgent = "${modId}/${modVersion} (${modHomepage})"
+
+def modrinthGet = { String endpoint ->
+	def client = java.net.http.HttpClient.newBuilder()
+			.followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+			.connectTimeout(java.time.Duration.ofSeconds(15))
+			.build()
+	def request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("https://api.modrinth.com/v2${endpoint}"))
+			.header('User-Agent', modrinthUserAgent)
+			.header('Accept', 'application/json')
+			.GET()
+			.build()
+	def response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8))
+	if (response.statusCode() < 200 || response.statusCode() >= 300) {
+		throw new GradleException("Modrinth API ${endpoint} failed with HTTP ${response.statusCode()}")
+	}
+	new groovy.json.JsonSlurper().parseText(response.body())
+}
+project.ext.modrinthGet = modrinthGet
+
+// Downloads test assets listed in test_assets from Modrinth into run/mods.
+def testAssets = parseCsv(sc.properties.getOrNull('test_assets')?.toString())
+def testAssetsModsDir = layout.projectDirectory.dir('run/mods').asFile
+tasks.register('downloadTestAssets') {
+	group = 'development'
+	description = "Downloads test_assets from Modrinth for node ${node} into run/mods."
+	doLast {
+		if (testAssets.isEmpty()) {
+			logger.lifecycle('test_assets is empty; nothing to download for node {}.', node)
+			return
+		}
+		def modsDir = testAssetsModsDir
+		modsDir.mkdirs()
+		def loadersQuery = java.net.URLEncoder.encode("[\"${loader}\"]", 'UTF-8')
+		def gameVersionsQuery = java.net.URLEncoder.encode("[\"${mcVersion}\"]", 'UTF-8')
+		def client = java.net.http.HttpClient.newBuilder()
+				.followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+				.connectTimeout(java.time.Duration.ofSeconds(20))
+				.build()
+
+		testAssets.each { String token ->
+			def parts = token.split('@', 2)
+			def slug = parts[0].trim()
+			def wantedVersion = parts.length > 1 ? parts[1].trim() : null
+			def versions = modrinthGet("/project/${slug}/version?loaders=${loadersQuery}&game_versions=${gameVersionsQuery}")
+			if (!(versions instanceof List) || versions.isEmpty()) {
+				throw new GradleException("No Modrinth versions of '${slug}' found for Minecraft ${mcVersion} (${loader})")
+			}
+			def selected = wantedVersion != null
+					? versions.find { it.version_number == wantedVersion || it.id == wantedVersion }
+					: versions[0]
+			if (selected == null) {
+				throw new GradleException("Version '${wantedVersion}' of '${slug}' not found for Minecraft ${mcVersion} (${loader})")
+			}
+			def files = selected.files
+			def file = files?.find { it.primary } ?: files?.find { it != null }
+			if (file == null) {
+				throw new GradleException("No downloadable files for '${slug}' version '${selected.version_number}'")
+			}
+			def target = new File(modsDir, file.filename.toString())
+			def request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(file.url.toString()))
+					.header('User-Agent', modrinthUserAgent)
+					.GET()
+					.build()
+			def response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofInputStream())
+			if (response.statusCode() < 200 || response.statusCode() >= 300) {
+				response.body().close()
+				throw new GradleException("Failed to download '${file.filename}' (HTTP ${response.statusCode()})")
+			}
+			response.body().withCloseable { input ->
+				java.nio.file.Files.copy(input, target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+			}
+			logger.lifecycle('Downloaded test asset {} {} -> {}', slug, selected.version_number, target)
+		}
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = javaVersion
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.toVersion(javaVersion)
+	targetCompatibility = JavaVersion.toVersion(javaVersion)
+}
+
+jar {
+	from sourceSets.nodeSources.output
+	from(rootProject.file('LICENSE')) {
+		rename { "${it}_${modId}" }
+	}
+}
+
+tasks.named('sourcesJar') {
+	from sourceSets.nodeSources.allSource
+}
+
+publishing {
+	publications {
+		create('mavenJava', MavenPublication) {
+			from components.java
+		}
+	}
+	repositories {
+		// Add publishing repositories here when needed.
+	}
+}

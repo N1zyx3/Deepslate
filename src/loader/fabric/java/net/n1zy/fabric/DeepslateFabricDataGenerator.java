@@ -1,11 +1,13 @@
-package net.n1zy.client;
+package net.n1zy.fabric;
 
 import net.fabricmc.fabric.api.datagen.v1.DataGeneratorEntrypoint;
 import net.fabricmc.fabric.api.datagen.v1.FabricDataGenerator;
 
-public class DeepslateDataGenerator implements DataGeneratorEntrypoint {
+/**
+ * Fabric data generation entrypoint.
+ */
+public final class DeepslateFabricDataGenerator implements DataGeneratorEntrypoint {
 	@Override
 	public void onInitializeDataGenerator(FabricDataGenerator fabricDataGenerator) {
-
 	}
 }

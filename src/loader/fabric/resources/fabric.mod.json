@@ -17,16 +17,16 @@
 	"environment": "*",
 	"entrypoints": {
 		"main": [
-			"net.n1zy.Deepslate"
+			"net.n1zy.fabric.DeepslateFabric"
 		],
 		"client": [
-			"net.n1zy.client.DeepslateClient"
+			"net.n1zy.fabric.client.DeepslateFabricClient"
 		],
 		"fabric-datagen": [
-			"net.n1zy.client.DeepslateDataGenerator"
+			"net.n1zy.fabric.DeepslateFabricDataGenerator"
 		],
 		"modmenu": [
-			"net.n1zy.client.config.ModMenuIntegration"
+			"net.n1zy.fabric.client.ModMenuIntegration"
 		]
 	},
 	"mixins": [
@@ -41,9 +41,9 @@
 		"minecraft": "${minecraft_range}",
 		"java": ">=${java_version}",
 		"fabric-api": "*",
-		"yet_another_config_lib_v3": ">=${yacl_version}"
+		"yet_another_config_lib_v3": ">=${yacl}"
 	},
 	"suggests": {
-		"modmenu": ">=${modmenu_version}"
+		"modmenu": ">=${modmenu}"
 	}
 }

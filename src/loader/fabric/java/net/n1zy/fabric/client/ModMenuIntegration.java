@@ -1,7 +1,9 @@
-package net.n1zy.client.config;
+package net.n1zy.fabric.client;
 
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
 import com.terraformersmc.modmenu.api.ModMenuApi;
+
+import net.n1zy.client.config.DeepslateConfigScreen;
 
 /**
  * Mod Menu integration that opens the YACL screen from the mod's config button.

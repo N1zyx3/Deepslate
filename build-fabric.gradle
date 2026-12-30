@@ -1,0 +1,163 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'maven-publish'
+	id 'me.modmuss50.mod-publish-plugin' version "${publish_plugin_version}"
+}
+
+// Every node is a (Minecraft version, loader) pair. Structured properties are
+// resolved with both tags, so loader-wide values come from [fabric] and
+// per-version values from [fabric."<mcVersion>"].
+def mcVersion = sc.current.version
+sc.properties.tags(mcVersion, 'fabric')
+
+def nodeValue = { String key ->
+	def value = sc.properties.getOrNull(key)
+	if (value == null || value.toString().trim().isEmpty()) {
+		throw new GradleException("Missing property '${key}' for Fabric node ${mcVersion}-fabric in stonecutter.properties.toml")
+	}
+	value.toString()
+}
+
+def modId = nodeValue('mod.id')
+def modVersion = nodeValue('mod.version')
+def modHomepage = nodeValue('mod.homepage')
+def fabricApiVersion = nodeValue('fabric_api')
+def yaclVersion = nodeValue('yacl')
+def modmenuVersion = nodeValue('modmenu')
+
+ext.loaderId = 'fabric'
+ext.modLoaders = ['fabric']
+ext.requiredNodeKeys = ['loader', 'minecraft_range', 'fabric_api', 'yacl', 'modmenu']
+ext.loaderExpansion = [
+		fabric_loader  : nodeValue('loader'),
+		fabric_api     : fabricApiVersion,
+		yacl           : yaclVersion,
+		modmenu        : modmenuVersion,
+		minecraft_range: nodeValue('minecraft_range'),
+]
+
+apply from: rootProject.file('gradle/node-common.gradle')
+
+repositories {
+	// Fabric Maven — Fabric API and MixinExtras.
+	maven {
+		name = 'Fabric'
+		url = 'https://maven.fabricmc.net/'
+	}
+	// YACL — required config library and screen provider.
+	maven {
+		name = 'Xander Maven'
+		url = 'https://maven.isxander.dev/releases'
+	}
+	// Mod Menu — optional client entry point for the YACL config screen.
+	maven {
+		name = 'Terraformers'
+		url = 'https://maven.terraformersmc.com/'
+	}
+}
+
+loom {
+	// Loom expects fabric.mod.json and the access widener at a path it can query.
+	fabricModJsonPath = rootProject.file('src/loader/fabric/resources/fabric.mod.json')
+	accessWidenerPath = rootProject.file('src/loader/fabric/resources/deepslate.accesswidener')
+
+	mods {
+		"${modId}" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.nodeSources
+		}
+	}
+}
+
+fabricApi {
+	configureDataGeneration {
+		client = true
+		modId = modId
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${mcVersion}"
+	implementation "net.fabricmc:fabric-loader:${nodeValue('loader')}"
+
+	// Minecraft 26.x is unobfuscated, so Loom disables remapping and does not
+	// create mod* configurations. Standard configurations are intended here.
+	implementation "net.fabricmc.fabric-api:fabric-api:${fabricApiVersion}"
+	implementation "dev.isxander:yet-another-config-lib:${yaclVersion}"
+
+	// Mod Menu is optional: compile against its API and keep it out of required runtime deps.
+	compileOnly "com.terraformersmc:modmenu:${modmenuVersion}"
+	localRuntime "com.terraformersmc:modmenu:${modmenuVersion}"
+
+	// MixinExtras — compile-time API; Fabric Loader 0.20.1+ bundles it at runtime.
+	compileOnly "io.github.llamalad7:mixinextras-fabric:${nodeValue('mixin_extras')}"
+}
+
+// ---------------------------------------------------------------------------
+// Fabric-specific dependency update check
+// ---------------------------------------------------------------------------
+def modrinthUserAgent = "${modId}/${modVersion} (${modHomepage})"
+// Capture the helper before task execution so the task action never touches project.ext.
+def fetchModrinth = project.ext.modrinthGet
+
+tasks.register('checkDependencyUpdates') {
+	group = 'verification'
+	description = "Checks Fabric dependencies for node ${mcVersion}-fabric without changing files."
+	doLast {
+		def updates = []
+		def failures = []
+
+		// Fabric API: newest version with the exact +<mcVersion> suffix from Fabric Maven metadata.
+		try {
+			def url = 'https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml'
+			def response = java.net.http.HttpClient.newHttpClient().send(
+					java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+							.header('User-Agent', modrinthUserAgent)
+							.GET().build(),
+					java.net.http.HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8))
+			if (response.statusCode() < 200 || response.statusCode() >= 300) {
+				throw new GradleException("HTTP ${response.statusCode()}")
+			}
+			def metadata = new groovy.xml.XmlSlurper().parseText(response.body())
+			def matching = metadata.versioning.versions.version.collect { it.text() }
+					.findAll { it.endsWith("+${mcVersion}") }
+			if (!matching.isEmpty()) {
+				def latest = matching.last()
+				if (latest != fabricApiVersion) {
+					updates << "fabric_api: ${fabricApiVersion} -> ${latest}"
+				}
+			}
+		} catch (Throwable t) {
+			failures << "fabric_api: ${t.message}"
+		}
+
+		// YACL and Mod Menu: newest Modrinth version for this node's loader and game version.
+		def loadersQuery = java.net.URLEncoder.encode('["fabric"]', 'UTF-8')
+		def gameVersionsQuery = java.net.URLEncoder.encode("[\"${mcVersion}\"]", 'UTF-8')
+		[
+				['yacl', yaclVersion],
+				['modmenu', modmenuVersion],
+		].each { entry ->
+			def slug = entry[0]
+			def current = entry[1]
+			try {
+				def versions = fetchModrinth("/project/${slug}/version?loaders=${loadersQuery}&game_versions=${gameVersionsQuery}")
+				if (versions instanceof List && !versions.isEmpty()) {
+					def latest = versions[0].version_number.toString()
+					if (latest != current) {
+						updates << "${slug}: ${current} -> ${latest}"
+					}
+				}
+			} catch (Throwable t) {
+				failures << "${slug}: ${t.message}"
+			}
+		}
+
+		if (!updates.isEmpty()) {
+			updates.each { logger.lifecycle('Update available for {}: {}', "${mcVersion}-fabric", it) }
+		} else if (failures.isEmpty()) {
+			logger.lifecycle('All dependency versions for node {} are up to date.', "${mcVersion}-fabric")
+		}
+		failures.each { logger.warn('Could not check dependency updates: {}', it) }
+	}
+}
