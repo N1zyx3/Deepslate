@@ -2,13 +2,6 @@ name: publish_all
 on:
   workflow_dispatch:
     inputs:
-      loader:
-        description: Mod loader (only fabric is supported)
-        required: true
-        default: fabric
-        type: choice
-        options:
-          - fabric
       dry_run:
         description: Validate metadata and stage artifacts without uploading
         required: true
@@ -34,19 +27,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
-      - name: publish all versions
+      - name: publish every node
         env:
-          TARGET_LOADER: ${{ inputs.loader }}
           DRY_RUN: ${{ inputs.dry_run }}
           MODRINTH_API_KEY: ${{ secrets.MODRINTH_API_KEY }}
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
         run: |
-          if [ "${TARGET_LOADER}" != "fabric" ]; then
-            echo "Unsupported loader: ${TARGET_LOADER}" >&2
-            exit 1
-          fi
+          ./gradlew validateMatrix --console=plain
           if [ "${DRY_RUN}" = "true" ]; then
-            ./gradlew publish+All -Ptest_publish=true --no-parallel
+            ./gradlew publish+All -Ptest_publish=true --no-parallel --console=plain
           else
-            ./gradlew publish+All --no-parallel
+            ./gradlew publish+All --no-parallel --console=plain
           fi

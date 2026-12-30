@@ -1,7 +1,5 @@
-# Automatically build the project and run any configured tests for every push
-# and submitted pull request. This can help catch issues that only occur on
-# certain platforms or Java versions, and provides a first line of defence
-# against bad commits.
+# Builds every (Minecraft, loader) node from the matrix in settings.gradle.
+# The matrix is read by Gradle itself, so adding or removing a node needs no CI edits.
 
 name: build
 on: [pull_request, push]
@@ -10,29 +8,22 @@ jobs:
   prepare:
     runs-on: ubuntu-24.04
     outputs:
-      matrix: ${{ steps.versions.outputs.matrix }}
+      matrix: ${{ steps.nodes.outputs.matrix }}
     steps:
       - name: checkout repository
         uses: actions/checkout@v6
-      - name: read versions from settings.gradle
-        id: versions
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import pathlib
-          import re
-
-          text = pathlib.Path("settings.gradle").read_text(encoding="utf-8")
-          match = re.search(r"^\s*versions\s+(.+)$", text, re.MULTILINE)
-          if not match:
-              raise SystemExit("No versions declaration found in settings.gradle")
-          versions = re.findall(r"'([^']+)'", match.group(1))
-          if not versions:
-              raise SystemExit("No versions parsed from settings.gradle")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"matrix={json.dumps(versions)}\n")
-          PY
+      - name: setup jdk
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+      - name: setup gradle
+        uses: gradle/actions/setup-gradle@v6
+      - name: make gradle wrapper executable
+        run: chmod +x ./gradlew
+      - name: read node matrix
+        id: nodes
+        run: echo "matrix=$(./gradlew -q printMatrix --console=plain)" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -40,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ${{ fromJson(needs.prepare.outputs.matrix) }}
+        node: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
       - name: checkout repository
         uses: actions/checkout@v6
@@ -55,10 +46,10 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
-      - name: build ${{ matrix.version }}
-        run: ./gradlew :${{ matrix.version }}:build
+      - name: build ${{ matrix.node }}
+        run: ./gradlew validateMatrix :${{ matrix.node }}:build --console=plain
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: Artifacts-${{ matrix.version }}
-          path: versions/${{ matrix.version }}/build/libs/
+          name: Artifacts-${{ matrix.node }}
+          path: versions/${{ matrix.node }}/build/libs/

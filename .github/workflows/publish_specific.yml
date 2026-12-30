@@ -2,23 +2,11 @@ name: publish_specific
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Minecraft version to publish
+      node:
+        description: 'Node to publish, e.g. 26.3-fabric (list them with ./gradlew printMatrix)'
         required: true
-        default: '26.3'
-        type: choice
-        options:
-          - '26.1.2'
-          - '26.2'
-          - '26.3'
-          - '26.4.1'
-      loader:
-        description: Mod loader (only fabric is supported)
-        required: true
-        default: fabric
-        type: choice
-        options:
-          - fabric
+        default: '26.3-fabric'
+        type: string
       dry_run:
         description: Validate metadata and stage artifacts without uploading
         required: true
@@ -44,20 +32,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
-      - name: publish selected version
+      - name: publish selected node
         env:
-          TARGET_VERSION: ${{ inputs.version }}
-          TARGET_LOADER: ${{ inputs.loader }}
+          TARGET_NODE: ${{ inputs.node }}
           DRY_RUN: ${{ inputs.dry_run }}
           MODRINTH_API_KEY: ${{ secrets.MODRINTH_API_KEY }}
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
         run: |
-          if [ "${TARGET_LOADER}" != "fabric" ]; then
-            echo "Unsupported loader: ${TARGET_LOADER}" >&2
-            exit 1
-          fi
+          ./gradlew validateMatrix --console=plain
           if [ "${DRY_RUN}" = "true" ]; then
-            ./gradlew "publish+${TARGET_VERSION}" -Ptest_publish=true --no-parallel
+            ./gradlew "publish+${TARGET_NODE}" -Ptest_publish=true --no-parallel --console=plain
           else
-            ./gradlew "publish+${TARGET_VERSION}" --no-parallel
+            ./gradlew "publish+${TARGET_NODE}" --no-parallel --console=plain
           fi
