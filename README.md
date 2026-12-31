@@ -23,7 +23,7 @@ Deepslate stores its config in `config/deepslate.json5`. Open it in-game from th
 | `26.4.1-fabric` | 26.4.1 | Fabric |
 | `26.4.1-neoforge` | 26.4.1 | NeoForge |
 
-The supported matrix lives in `settings.gradle`, and all metadata/version values live in `stonecutter.properties.toml`. Adding or removing a Minecraft version or a loader is described in [`docs/en/infrastructure-guide.md`](docs/en/infrastructure-guide.md) (also available in [Russian](docs/ru/infrastructure-guide.md)).
+The supported matrix lives in `settings.gradle`, and all metadata/version values live in `stonecutter.properties.toml`. Adding or removing a Minecraft version or a loader is described in the [English wiki](https://github.com/N1zyx3/Deepslate/wiki/en/infrastructure-guide) (also available in [Russian](https://github.com/N1zyx3/Deepslate/wiki/ru/infrastructure-guide)).
 
 ## Build
 
@@ -68,8 +68,8 @@ Real publishing requires the `MODRINTH_API_KEY` and `CURSEFORGE_API_KEY` environ
 
 ## Further documentation
 
-- English: [`docs/en/customization-guide.md`](docs/en/customization-guide.md) — adapting the template for your own mod (rename IDs/packages/resources, where to put code, checklist); [`docs/en/infrastructure-guide.md`](docs/en/infrastructure-guide.md) — how to add/remove Minecraft versions and loaders, source rules, TOML fields, troubleshooting; [`docs/en/development-tasks.md`](docs/en/development-tasks.md) — local development helpers.
-- Russian: [`docs/ru/customization-guide.md`](docs/ru/customization-guide.md) — адаптация шаблона под свой мод (переименование ID/пакетов/ресурсов, куда класть код, чек-лист); [`docs/ru/infrastructure-guide.md`](docs/ru/infrastructure-guide.md) — добавление и удаление версий Minecraft и загрузчиков, правила исходников, поля TOML, диагностика; [`docs/ru/development-tasks.md`](docs/ru/development-tasks.md) — локальные помощники разработки.
+- [English wiki](https://github.com/N1zyx3/Deepslate/wiki): [Customization Guide](https://github.com/N1zyx3/Deepslate/wiki/en/customization-guide) — adapting the template for your own mod (rename IDs/packages/resources, where to put code, checklist); [Infrastructure Guide](https://github.com/N1zyx3/Deepslate/wiki/en/infrastructure-guide) — how to add/remove Minecraft versions and loaders, source rules, TOML fields, troubleshooting; [Development Tasks](https://github.com/N1zyx3/Deepslate/wiki/en/development-tasks) — local development helpers.
+- [Russian wiki](https://github.com/N1zyx3/Deepslate/wiki/ru/customization-guide): [Руководство по кастомизации](https://github.com/N1zyx3/Deepslate/wiki/ru/customization-guide) — адаптация шаблона под свой мод (переименование ID/пакетов/ресурсов, куда класть код, чек-лист); [Инфраструктура](https://github.com/N1zyx3/Deepslate/wiki/ru/infrastructure-guide) — добавление и удаление версий Minecraft и загрузчиков, правила исходников, поля TOML, диагностика; [Задачи разработки](https://github.com/N1zyx3/Deepslate/wiki/ru/development-tasks) — локальные помощники разработки.
 
 ## License
 
