@@ -7,6 +7,10 @@
 # (minecraft version, loader), so no key contains either dimension manually.
 
 mod.id = "deepslate"
+# [major].[minor].[patch]
+# major — incompatible changes to the API/behavior.
+# minor — new functionality with preserved backward compatibility.
+# patch — bug fixes without changing contracts.
 mod.version = "1.0.0"
 mod.name = "Deepslate"
 mod.description = "A lightweight multi-version mod for Minecraft 26.4.1."
