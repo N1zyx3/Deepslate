@@ -66,11 +66,6 @@ Publishing uses [`me.modmuss50.mod-publish-plugin`](https://modmuss50.github.io/
 
 Real publishing requires the `MODRINTH_API_KEY` and `CURSEFORGE_API_KEY` environment variables (or GitHub Actions secrets with the same names). Manual workflows `publish_all.yml` and `publish_specific.yml` accept `dry_run`, and `publish_specific.yml` additionally accepts a `node` input (see `./gradlew printMatrix`).
 
-## Further documentation
-
-- [English wiki](https://github.com/N1zyx3/Deepslate/wiki): [Customization Guide](https://github.com/N1zyx3/Deepslate/wiki/en/customization-guide) — adapting the template for your own mod (rename IDs/packages/resources, where to put code, checklist); [Infrastructure Guide](https://github.com/N1zyx3/Deepslate/wiki/en/infrastructure-guide) — how to add/remove Minecraft versions and loaders, source rules, TOML fields, troubleshooting; [Development Tasks](https://github.com/N1zyx3/Deepslate/wiki/en/development-tasks) — local development helpers.
-- [Russian wiki](https://github.com/N1zyx3/Deepslate/wiki/ru/customization-guide): [Руководство по кастомизации](https://github.com/N1zyx3/Deepslate/wiki/ru/customization-guide) — адаптация шаблона под свой мод (переименование ID/пакетов/ресурсов, куда класть код, чек-лист); [Инфраструктура](https://github.com/N1zyx3/Deepslate/wiki/ru/infrastructure-guide) — добавление и удаление версий Minecraft и загрузчиков, правила исходников, поля TOML, диагностика; [Задачи разработки](https://github.com/N1zyx3/Deepslate/wiki/ru/development-tasks) — локальные помощники разработки.
-
 ## License
 
 Deepslate is licensed under the MIT License. See [LICENSE](LICENSE).
